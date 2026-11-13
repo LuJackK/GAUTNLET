@@ -6,6 +6,7 @@ import json
 import math
 import pathlib
 import struct
+import sys
 
 FLOATS = set('forwardMove sideMove upMove surfaceFriction gravityFactor walkFactor verticalAxis horizontalAxis crouchLerp renderCrouchLerp maxStaminaBonus staminaRegenBonus stamina staminaRegenTimer dashTimer currentDashDuration dashCooldownTimer jumpTimer coyoteTimer slideSpeedCurrent slideDelay dashSlideTimer slideGraceTimer dashJumpAirControlTimer wallJumpFatigueTime mantleTime mantlePushTimer mantleDistance mantleHeight mantleOffset mantleVerticalTime slopeLimit rigidbodyPushForce defaultHeight crouchingHeight crouchingSpeed fallingVelocity stepOffset meleeTimer meleeCooldownTimer meleeHoldTimer parryTimer parryCooldownTimer'.split())
 VECTORS = set('viewTransformDefaultLocalPos origin viewAngles velocity slideDirection dashDirection wallNormal wallSeenOrigin mantleStart mantleDirection ladderNormal ladderDirection ladderClimbDir ladderVelocity'.split())
@@ -47,17 +48,50 @@ def differences(left, right, prefix=''):
     return result
 
 
+# Record types the analysis reads. Everything else (inputAvailable, presentation,
+# inputPrepared, correctionDecision, ...) is still parsed and checked while loading
+# (sequence, overhead, non-finite state) but not kept: a multi-minute joinee bundle
+# holds hundreds of thousands of them and would not fit in memory.
+ANALYZED_TYPES = frozenset({
+    'preTick', 'postTick', 'marker', 'markerReceived', 'snapshotBuilt', 'snapshotArrived',
+    'restored', 'predictedHistory', 'authoritativeBaseline',
+    'inputRejected', 'reconcileRejected', 'captureFailure'})
+
+
+def _intern_keys(pairs):
+    # json.loads does not share key strings between records; interning roughly halves memory.
+    return {sys.intern(k): v for k, v in pairs}
+
+
+def _nonfinite(value):
+    if isinstance(value, dict):
+        return any(_nonfinite(v) for v in value.values())
+    return isinstance(value, float) and not math.isfinite(value)
+
+
+def _state_issue(event, process, line):
+    state = event.get('state') if event.get('hasState', bool(event.get('state'))) else None
+    if state and _nonfinite(readable(state)):
+        return f'Non-finite state at {process}:{line}'
+    return None
+
+
 def load_bundle(path):
     path = pathlib.Path(path)
     manifest = json.loads((path / 'manifest.json').read_text(encoding='utf-8-sig'))
-    if manifest.get('schema') != 1:
+    # Schema 2 dropped the retired ladder, water and legacy-input fields; both read the same way.
+    if manifest.get('schema') not in (1, 2):
         raise ValueError(f'Unsupported trace schema: {manifest.get("schema")}')
     events, gaps, footer = [], [], None
-    previous = None
+    overheads, state_issues = [], []
+    previous, records = None, 0
+    process = manifest['process']
+    raw_uri = (path / 'events.jsonl').resolve().as_uri()
+    frequency = manifest.get('frequency') or 0
     with (path / 'events.jsonl').open(encoding='utf-8-sig') as stream:
         for line, raw in enumerate(stream, 1):
             try:
-                event = json.loads(raw)
+                event = json.loads(raw, object_pairs_hook=_intern_keys)
             except (ValueError, UnicodeError):
                 gaps.append(f'Malformed/truncated record at line {line}')
                 continue
@@ -68,23 +102,32 @@ def load_bundle(path):
                 continue
             if footer is not None:
                 gaps.append('Records after footer')
-            event['_line'] = line
-            event['_process'] = manifest['process']
-            event['_raw'] = (path / 'events.jsonl').resolve().as_uri()
+            records += 1
             seq = event.get('sequence')
             if previous is not None and seq != previous + 1:
                 gaps.append(f'Sequence gap/duplicate/reorder at line {line}: {previous} -> {seq}')
             previous = seq
+            if event.get('overhead') and frequency:
+                overheads.append(event['overhead'] * 1000 / frequency)
+            issue = _state_issue(event, process, line)
+            if issue:
+                state_issues.append(issue)
+            if event.get('type') not in ANALYZED_TYPES:
+                continue
+            event['_line'] = line
+            event['_process'] = process
+            event['_raw'] = raw_uri
             events.append(event)
     if footer is None:
         gaps.append('Missing footer: process stopped or export incomplete')
     elif not footer.get('complete') or footer.get('dropped', 0) or footer.get('error'):
         gaps.append(f'Incomplete capture: dropped={footer.get("dropped")}, error={footer.get("error")}')
-    if footer and footer.get('written') != len(events):
+    if footer and footer.get('written') != records:
         gaps.append('Footer record count does not match file')
-    if not events:
+    if not records:
         gaps.append('No captured events')
-    return {'manifest': manifest, 'events': events, 'gaps': gaps, 'footer': footer}
+    return {'manifest': manifest, 'events': events, 'gaps': gaps, 'footer': footer,
+            'records': records, 'overheads': overheads, 'stateIssues': state_issues}
 
 
 def evidence(event):
@@ -92,7 +135,11 @@ def evidence(event):
 
 
 CLASS_NAMES = {'A': 'input mismatch', 'B': 'sim nondeterminism', 'C': 'restore gap',
-               'unclassified': 'unclassified'}
+               'W': 'server-only world event', 'unclassified': 'unclassified'}
+
+# Fields only server-side world events change (pickup effects; see Gameplay/AGENTS.md).
+# The owner does not predict pickups, so the next reconcile is expected to correct them.
+SERVER_EVENT_FIELDS = frozenset({'maxStaminaBonus', 'staminaRegenBonus'})
 
 
 def _state(event):
@@ -258,6 +305,13 @@ def _classify_first_tick(s, c, previous, restores, client_passes, server_by_tick
     result = {'preFields': _fields(pre)}
     if previous is None:
         return {**result, 'class': 'unclassified', 'reason': 'Already divergent at the first joined tick'}
+    roots = {name.split('.')[0] for name in result['preFields']}
+    if roots <= SERVER_EVENT_FIELDS:
+        changed = {name.split('.')[0] for name in _fields(differences(_sim(_state(previous[0]['post'])), _sim(s_pre)))}
+        if changed and changed <= SERVER_EVENT_FIELDS:
+            return {**result, 'class': 'W',
+                    'reason': 'The server changed ' + ', '.join(sorted(changed)) +
+                              ' between ticks (a pickup effect, not predicted by the owner)'}
     after, before = previous[1]['post'].get('sequence', 0), c['pre'].get('sequence', 0)
     restore = next((r for r in reversed(restores) if after < r.get('sequence', 0) < before), None)
     if restore is None:
@@ -313,6 +367,11 @@ def analyze(bundles):
     for bundle in bundles:
         m = bundle['manifest']
         issues.extend(f'{m["process"]}: {g}' for g in bundle['gaps'])
+        # Overhead and non-finite state cover every record, so load_bundle computes them
+        # while streaming, including record types it does not keep.
+        overheads.extend(bundle.get('overheads', ()))
+        issues.extend(bundle.get('stateIssues', ()))
+        streamed = 'overheads' in bundle
         history = {}
         for event in bundle['events']:
             key = (event.get('entity'), event.get('epoch'), event.get('tick'), event.get('pass'))
@@ -320,7 +379,7 @@ def analyze(bundles):
             state = event.get('state') if event.get('hasState', bool(event.get('state'))) else None
             if kind in ('marker', 'markerReceived'):
                 markers.append({**evidence(event), 'id': event.get('marker'), 'note': event.get('reason'), 'receiveServerTick': event.get('serverTick')})
-            if event.get('overhead'):
+            if not streamed and event.get('overhead'):
                 overheads.append(event['overhead'] * 1000 / m['frequency'])
             if kind == 'snapshotBuilt':
                 snapshots[(event.get('entity'), event.get('epoch'), event.get('sourceTick'))].append(event)
@@ -353,13 +412,10 @@ def analyze(bundles):
             elif kind in ('inputRejected', 'reconcileRejected', 'captureFailure'):
                 findings.append({'classification': 'insufficient evidence' if kind == 'captureFailure' else 'input/tick mismatch',
                                  'reason': event.get('reason'), **evidence(event)})
-            if state:
-                decoded = readable(state)
-                def nonfinite(value):
-                    if isinstance(value, dict): return any(nonfinite(v) for v in value.values())
-                    return isinstance(value, float) and not math.isfinite(value)
-                if nonfinite(decoded):
-                    issues.append(f'Non-finite state at {m["process"]}:{event["_line"]}')
+            if not streamed:
+                issue = _state_issue(event, m['process'], event['_line'])
+                if issue:
+                    issues.append(issue)
     matched, missing = 0, 0
     for bundle in bundles:
         for event in bundle['events']:

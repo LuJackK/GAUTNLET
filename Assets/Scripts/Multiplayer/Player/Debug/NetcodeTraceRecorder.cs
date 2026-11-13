@@ -8,7 +8,7 @@ using UnityEngine;
 namespace Fragsurf.Movement {
     [Serializable]
     public sealed class TraceManifest {
-        public int schema = 1;
+        public int schema = 2;
         public string session, process, peer, build, unity, platform, cpu, scene, revision;
         public string artifactHash, contentHash, backend, topology, roster, physics;
         public bool sourceDirty;

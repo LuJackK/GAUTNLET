@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace Fragsurf.Movement {
-    // Schema 1: explicit value-only copy in WorldMovementSerializer field order.
+    // Schema 2: explicit value-only copy in WorldMovementSerializer field order.
     // Float members contain IEEE-754 bits, not rounded JSON floats.
     [Serializable] public struct TraceVector {
         public int x, y, z;

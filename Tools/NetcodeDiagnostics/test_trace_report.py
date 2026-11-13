@@ -219,6 +219,27 @@ class DivergenceClassificationTests(TraceReportTests):
         self.assertEqual('unclassified', result['episodes'][0]['class'])
         self.assertIn('owner', result['episodes'][0]['reason'])
 
+    def test_server_only_pickup_effect_is_world_event_not_restore_gap(self):
+        server = self.tick('server', 10, 0, 1) + self.tick('server', 11, 1, 2) + self.tick('server', 12, 2, 3)
+        for record in server[2:]:
+            record['state']['staminaRegenBonus'] = bits(1.0)  # pickup applied on the server before tick 11
+        owner = (self.tick('owner', 10, 0, 1) + [self.record('owner', 'restored', 10, 1, replay_pass=1)]
+                 + self.tick('owner', 11, 1, 2) + self.tick('owner', 12, 2, 3))
+        result = self.divergence(server, owner)
+        episode = result['episodes'][0]
+        self.assertEqual('W', episode['class'])
+        self.assertEqual(11, episode['tick'])
+        self.assertIn('staminaRegenBonus', episode['reason'])
+        self.assertNotIn('C', result['counts'])
+
+    def test_stamina_difference_without_server_change_is_not_world_event(self):
+        server = self.tick('server', 10, 0, 1) + self.tick('server', 11, 1, 2)
+        owner = self.tick('owner', 10, 0, 1) + self.tick('owner', 11, 1, 2)
+        for record in owner[2:]:
+            record['state']['staminaRegenBonus'] = bits(1.0)  # the owner moved on its own: not a pickup
+        episode = self.divergence(server, owner)['episodes'][0]
+        self.assertNotEqual('W', episode['class'])
+
     def test_consecutive_divergent_ticks_form_one_episode_per_scenario(self):
         server = ([self.marker('server', 'walk')] + self.tick('server', 10, 0, 1) + self.tick('server', 11, 1, 2)
                   + self.tick('server', 12, 2, 3) + [self.marker('server', 'dash')] + self.tick('server', 13, 3, 4)
