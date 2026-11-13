@@ -1,6 +1,18 @@
 # Movement determinism on LAN: plan
 
-Date: 2026-11-09. Status: proposed; nothing in this plan has been implemented or run yet.
+Date: 2026-11-09. Status (2026-11-14): steps 1 and 2 are done; no class B was found, so step 3's nondeterminism fixes were not needed.
+
+## Results so far (2026-11-13)
+
+Three paired sessions on two PCs (AMD Ryzen 7 5825U and Ryzen 5 3600), both host directions, all movement scenarios including wall jump and mantle:
+
+- 17,053 ticks compared; 99.6% bit-identical between host and joinee.
+- Six divergence episodes, none of them nondeterminism: one melee hit and two pickups (host-only events), and three joinee frame stalls where the host substituted inputs and ran the joinee's ticks twice.
+- Every episode lasted exactly 11 ticks before the correction landed.
+
+So the simulation is deterministic across these two machines, and the remaining host advantage is in the pipeline: the 11-tick correction delay, the stall handling, and host-only melee and pickups. Those are the next things to fix.
+
+After these captures the legacy movement model and 17 dead state fields were removed (`CLEANUP_PLAN.md`); one fresh paired capture should confirm the result still holds. The suspect list and the `StateDivergenceEvaluator` note below predate that cleanup: the evaluator and the replay harness mentioned in step 4 no longer exist.
 
 ## Why this first
 
