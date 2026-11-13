@@ -136,4 +136,4 @@ Treat this as a new protocol, not a setting on the current rollback manager. Def
 | Research distributing temporary privilege | Rotating authority | Fairness remains experimental |
 | Preserve current movement with least migration risk | Investigate dedicated-server refinement first | Measure existing corrections before deciding |
 
-Recommendation: use the [LAN diagnostics development plan](C:/Users/LukaJack/Desktop/GAUTNLET/LAN_NETCODE_DIAGNOSTICS_PLAN.md) to gather evidence before choosing between dedicated-server refinement and symmetric world rollback. Keep rotating authority as a separately gated experiment. Revisit the choice when player count, platform scope, trust requirements, and measured replay cost are known.
+Recommendation: use the [LAN diagnostics development plan](docs/legacy/LAN_NETCODE_DIAGNOSTICS_PLAN.md) to gather evidence before choosing between dedicated-server refinement and symmetric world rollback. Keep rotating authority as a separately gated experiment. Revisit the choice when player count, platform scope, trust requirements, and measured replay cost are known.
