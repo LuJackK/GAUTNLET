@@ -1,6 +1,5 @@
 using UnityEngine;
 using FishNet.Object;
-using System;
 using GAUNTLET.UI;
 
 namespace Fragsurf.Movement {
@@ -26,8 +25,6 @@ namespace Fragsurf.Movement {
         private byte _pendingJustPressed;
         private bool _hasPendingDirectionalState;
         private bool _hasPendingReleaseDirectionalState;
-
-        public event Action<InputFrame> InputGathered;
 
         private void Awake() {
             _networkObject = GetComponent<NetworkObject>();
@@ -65,7 +62,7 @@ namespace Fragsurf.Movement {
             _hasPendingReleaseDirectionalState = false;
 
             int characterObjectId = (_networkObject != null) ? _networkObject.ObjectId : -1;
-            InputFrame gathered = InputFrame.Create(
+            return InputFrame.Create(
                 frame,
                 characterObjectId,
                 buttons,
@@ -75,9 +72,6 @@ namespace Fragsurf.Movement {
                 state.Yaw,
                 state.Pitch
             );
-
-            InputGathered?.Invoke(gathered);
-            return gathered;
         }
 
         public void ResetState(bool preserveHeldButtons = false) {

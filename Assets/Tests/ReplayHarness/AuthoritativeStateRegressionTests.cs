@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Reflection;
 using Fragsurf.Movement;
 using NUnit.Framework;
@@ -77,21 +76,16 @@ namespace Fragsurf.ReplayHarness {
                     jumpCount = 2,
                     jumpTimer = 0.4f,
                     grounded = true,
-                    groundedTemp = true,
                     jumping = true,
                     moveType = MoveType.HeavyMelee,
-                    forwardMove = 2.5f,
-                    sideMove = -1.75f,
                     verticalAxis = 0.8f,
                     horizontalAxis = -0.35f,
                     surfaceFriction = 0.65f,
                     gravityFactor = 1.1f,
                     walkFactor = 0.9f,
-                    fallingVelocity = 3.4f,
                     crouching = true,
                     crouchLerp = 0.85f,
                     renderCrouchLerp = 0.8f,
-                    uncrouchDown = true,
                     sliding = true,
                     wasSliding = true,
                     slideSpeedCurrent = 11.5f,
@@ -141,74 +135,21 @@ namespace Fragsurf.ReplayHarness {
         }
 
         [Test]
-        public void ApplySpectatorPresentationYawFromCurrentState_RotatesBodyWithoutDrivingPitch() {
-            GameObject root = new GameObject("SpectatorYawPresentation");
-            root.SetActive(false);
+        public void LoadState_ReappliesCrouchColliderShape() {
+            SurfCharacter character = CreatePlainCharacter(out GameObject root);
             try {
-                GameObject body = new GameObject("Body");
-                body.transform.SetParent(root.transform, worldPositionStays: false);
-                body.transform.localPosition = Vector3.zero;
-
-                GameObject view = new GameObject("View");
-                view.transform.SetParent(body.transform, worldPositionStays: false);
-                view.transform.localPosition = new Vector3(0f, 0.9f, 0f);
-                view.transform.localRotation = Quaternion.Euler(18f, 0f, 0f);
-
-                PlayerAiming aiming = view.AddComponent<PlayerAiming>();
-                aiming.bodyTransform = body.transform;
-                aiming.enabled = false;
-
-                SurfCharacter character = root.AddComponent<SurfCharacter>();
-                character.viewTransform = view.transform;
-                character.playerRotationTransform = body.transform;
-                root.AddComponent<RollbackManager>();
-                root.AddComponent<FishNet.Object.NetworkObject>();
-                NetworkedCharacter networkedCharacter = root.AddComponent<NetworkedCharacter>();
-
-                FishNet.Managing.Object.ManagedObjects.InitializePrefab(root.GetComponent<FishNet.Object.NetworkObject>(), 0);
-                root.SetActive(true);
-
-                character.moveData = new MoveData {
-                    frame = 9,
-                    origin = Vector3.zero,
-                    velocity = Vector3.zero,
-                    viewAngles = new Vector3(-35f, 127.5f, 0f)
-                };
-
-                InvokeInstanceMethod(networkedCharacter, "ApplySpectatorPresentationYawFromCurrentState");
-
-                Assert.That(Mathf.Abs(Mathf.DeltaAngle(127.5f, body.transform.eulerAngles.y)), Is.LessThan(0.0001f));
-                Assert.That(Mathf.Abs(Mathf.DeltaAngle(18f, view.transform.localEulerAngles.x)), Is.LessThan(0.0001f));
-            } finally {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [UnityTest]
-        public IEnumerator LoadState_ReappliesCrouchColliderShape() {
-            ReplayHarnessEnvironment environment = null;
-            try {
-                environment = ReplayHarnessEnvironment.Create(new ReplayTraceDefinition {
-                    traceId = "load-state-crouch-shape",
-                    excludeCrouch = false
-                }, Vector3.zero);
-
-                yield return WaitUntilReady(environment);
-                environment.PrepareForRun();
-
-                SurfCharacter character = environment.character;
                 BoxCollider boxCollider = character.collider as BoxCollider;
-                Assert.NotNull(boxCollider, "Replay harness character should use a box collider.");
+                Assert.NotNull(boxCollider, "The character should use a box collider.");
 
                 float defaultHeight = character.moveData.defaultHeight;
                 float crouchedHeight = defaultHeight * character.moveData.crouchingHeight;
+                Assert.Less(crouchedHeight, defaultHeight);
 
                 MoveData crouched = character.moveData.Clone();
                 crouched.crouching = true;
                 crouched.crouchLerp = 1f;
                 crouched.renderCrouchLerp = 1f;
                 character.LoadState(crouched);
-
                 Assert.That(boxCollider.size.y, Is.EqualTo(crouchedHeight).Within(0.0001f));
 
                 MoveData standing = crouched.Clone();
@@ -216,22 +157,17 @@ namespace Fragsurf.ReplayHarness {
                 standing.crouchLerp = 0f;
                 standing.renderCrouchLerp = 0f;
                 character.LoadState(standing);
-
                 Assert.That(boxCollider.size.y, Is.EqualTo(defaultHeight).Within(0.0001f));
             } finally {
-                environment?.Dispose();
+                Object.DestroyImmediate(root);
             }
-
-            yield return null;
         }
 
-        [UnityTest]
-        public IEnumerator MeleeReplay_DoesNotResolveAgainstLiveTargetsOrRepeatDamage() {
-            ReplayHarnessEnvironment environment = ReplayHarnessEnvironment.Create(new ReplayTraceDefinition(), Vector3.zero);
+        [Test]
+        public void MeleeReplay_DoesNotResolveAgainstLiveTargetsOrRepeatDamage() {
+            SurfCharacter character = CreatePlainCharacter(out GameObject root);
+            GameObject target = new GameObject("LiveTarget");
             try {
-                yield return WaitUntilReady(environment);
-                environment.PrepareForRun();
-                SurfCharacter character = environment.character;
                 GameObject hitboxObject = new GameObject("ReplayMeleeHitbox");
                 hitboxObject.transform.SetParent(character.transform, false);
                 var hitbox = hitboxObject.AddComponent<Fragsurf.Combat.Hitbox>();
@@ -239,8 +175,6 @@ namespace Fragsurf.ReplayHarness {
                 hitbox.targetLayer = 1;
                 character.meleeHitbox = hitbox;
 
-                GameObject target = new GameObject("LiveTarget");
-                target.transform.SetParent(environment.arenaRoot.transform);
                 target.transform.position = character.moveData.origin + Vector3.forward;
                 target.AddComponent<BoxCollider>().isTrigger = true;
                 var hurtbox = target.AddComponent<Fragsurf.Combat.Hurtbox>();
@@ -266,9 +200,29 @@ namespace Fragsurf.ReplayHarness {
                 character.SimulationTick(authoritative.Clone(), InputFrame.Create(11, 1, 0, 0, 0, 0, 0f, 0f), 1f / 60f, false);
                 Assert.AreEqual(1, damageEvents);
             } finally {
-                environment.Dispose();
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(root);
             }
-            yield return null;
+        }
+
+        // A character with no network components, in the air away from other test geometry.
+        // Without a NetworkedCharacter it resolves melee hits itself, like the server does.
+        private static SurfCharacter CreatePlainCharacter(out GameObject root) {
+            root = new GameObject("PlainCharacter");
+            root.SetActive(false);
+            root.transform.position = new Vector3(0f, 200f, 0f);
+            GameObject view = new GameObject("View");
+            view.transform.SetParent(root.transform, false);
+            PlayerAiming aiming = view.AddComponent<PlayerAiming>();
+            aiming.bodyTransform = view.transform;
+            aiming.enabled = false;
+            SurfCharacter character = root.AddComponent<SurfCharacter>();
+            character.viewTransform = view.transform;
+            character.playerRotationTransform = view.transform;
+            root.SetActive(true);
+            // No Update loop: the test drives ticks itself.
+            character.enabled = false;
+            return character;
         }
 
         private static object GetPredictionReconcileService(NetworkedCharacter networkedCharacter) {
@@ -282,15 +236,6 @@ namespace Fragsurf.ReplayHarness {
             MethodInfo method = target.GetType().GetMethod(methodName, PublicInstance | NonPublicInstance);
             Assert.NotNull(method, $"Expected method '{methodName}' on {target.GetType().Name}.");
             return method.Invoke(target, args);
-        }
-
-        private static IEnumerator WaitUntilReady(ReplayHarnessEnvironment environment) {
-            int safetyFrames = 10;
-            while (environment != null && !environment.IsReady && safetyFrames-- > 0)
-                yield return null;
-
-            Assert.IsNotNull(environment);
-            Assert.IsTrue(environment.IsReady, "Replay harness environment did not finish initializing.");
         }
 
         private static void AssertReplayCriticalStateEqual(MoveData expected, MoveData actual) {
@@ -308,21 +253,16 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(expected.jumpCount, actual.jumpCount);
             Assert.AreEqual(expected.jumpTimer, actual.jumpTimer);
             Assert.AreEqual(expected.grounded, actual.grounded);
-            Assert.AreEqual(expected.groundedTemp, actual.groundedTemp);
             Assert.AreEqual(expected.jumping, actual.jumping);
             Assert.AreEqual(expected.moveType, actual.moveType);
-            Assert.AreEqual(expected.forwardMove, actual.forwardMove);
-            Assert.AreEqual(expected.sideMove, actual.sideMove);
             Assert.AreEqual(expected.verticalAxis, actual.verticalAxis);
             Assert.AreEqual(expected.horizontalAxis, actual.horizontalAxis);
             Assert.AreEqual(expected.surfaceFriction, actual.surfaceFriction);
             Assert.AreEqual(expected.gravityFactor, actual.gravityFactor);
             Assert.AreEqual(expected.walkFactor, actual.walkFactor);
-            Assert.AreEqual(expected.fallingVelocity, actual.fallingVelocity);
             Assert.AreEqual(expected.crouching, actual.crouching);
             Assert.AreEqual(expected.crouchLerp, actual.crouchLerp);
             Assert.AreEqual(expected.renderCrouchLerp, actual.renderCrouchLerp);
-            Assert.AreEqual(expected.uncrouchDown, actual.uncrouchDown);
             Assert.AreEqual(expected.sliding, actual.sliding);
             Assert.AreEqual(expected.wasSliding, actual.wasSliding);
             Assert.AreEqual(expected.slideSpeedCurrent, actual.slideSpeedCurrent);

@@ -7,7 +7,7 @@ namespace GAUNTLET.Rollback {
     // Explicit wire contract. The manifest test rejects newly added MoveData
     // fields until they are included here or deliberately classified as bindings.
     public static class WorldMovementSerializer {
-        public const ushort Version = 4;
+        public const ushort Version = 5;
         public static readonly string[] Fields = {
             "frame",
             "lastInput",
@@ -16,9 +16,6 @@ namespace GAUNTLET.Rollback {
             "origin",
             "viewAngles",
             "velocity",
-            "forwardMove",
-            "sideMove",
-            "upMove",
             "surfaceFriction",
             "gravityFactor",
             "walkFactor",
@@ -31,7 +28,6 @@ namespace GAUNTLET.Rollback {
             "jumping",
             "crouchLerp",
             "renderCrouchLerp",
-            "uncrouchDown",
             "maxStaminaBonus",
             "staminaRegenBonus",
             "stamina",
@@ -73,24 +69,11 @@ namespace GAUNTLET.Rollback {
             "mantleVerticalTime",
             "mantleJumpBuffered",
             "slopeLimit",
-            "rigidbodyPushForce",
             "defaultHeight",
             "crouchingHeight",
             "crouchingSpeed",
-            "toggleCrouch",
             "slidingEnabled",
-            "laddersEnabled",
-            "angledLaddersEnabled",
-            "climbingLadder",
-            "ladderNormal",
-            "ladderDirection",
-            "ladderClimbDir",
-            "ladderVelocity",
-            "underwater",
-            "cameraUnderwater",
             "grounded",
-            "groundedTemp",
-            "fallingVelocity",
             "useStepOffset",
             "stepOffset",
             "meleeState",
@@ -129,9 +112,6 @@ namespace GAUNTLET.Rollback {
             writer.Write(value.origin);
             writer.Write(value.viewAngles);
             writer.Write(value.velocity);
-            writer.Write(value.forwardMove);
-            writer.Write(value.sideMove);
-            writer.Write(value.upMove);
             writer.Write(value.surfaceFriction);
             writer.Write(value.gravityFactor);
             writer.Write(value.walkFactor);
@@ -144,7 +124,6 @@ namespace GAUNTLET.Rollback {
             writer.Write(value.jumping);
             writer.Write(value.crouchLerp);
             writer.Write(value.renderCrouchLerp);
-            writer.Write(value.uncrouchDown);
             writer.Write(value.maxStaminaBonus);
             writer.Write(value.staminaRegenBonus);
             writer.Write(value.stamina);
@@ -186,24 +165,11 @@ namespace GAUNTLET.Rollback {
             writer.Write(value.mantleVerticalTime);
             writer.Write(value.mantleJumpBuffered);
             writer.Write(value.slopeLimit);
-            writer.Write(value.rigidbodyPushForce);
             writer.Write(value.defaultHeight);
             writer.Write(value.crouchingHeight);
             writer.Write(value.crouchingSpeed);
-            writer.Write(value.toggleCrouch);
             writer.Write(value.slidingEnabled);
-            writer.Write(value.laddersEnabled);
-            writer.Write(value.angledLaddersEnabled);
-            writer.Write(value.climbingLadder);
-            writer.Write(value.ladderNormal);
-            writer.Write(value.ladderDirection);
-            writer.Write(value.ladderClimbDir);
-            writer.Write(value.ladderVelocity);
-            writer.Write(value.underwater);
-            writer.Write(value.cameraUnderwater);
             writer.Write(value.grounded);
-            writer.Write(value.groundedTemp);
-            writer.Write(value.fallingVelocity);
             writer.Write(value.useStepOffset);
             writer.Write(value.stepOffset);
             writer.Write(value.meleeState);
@@ -243,9 +209,6 @@ namespace GAUNTLET.Rollback {
                 origin = reader.Read<Vector3>(),
                 viewAngles = reader.Read<Vector3>(),
                 velocity = reader.Read<Vector3>(),
-                forwardMove = reader.Read<float>(),
-                sideMove = reader.Read<float>(),
-                upMove = reader.Read<float>(),
                 surfaceFriction = reader.Read<float>(),
                 gravityFactor = reader.Read<float>(),
                 walkFactor = reader.Read<float>(),
@@ -258,7 +221,6 @@ namespace GAUNTLET.Rollback {
                 jumping = reader.Read<bool>(),
                 crouchLerp = reader.Read<float>(),
                 renderCrouchLerp = reader.Read<float>(),
-                uncrouchDown = reader.Read<bool>(),
                 maxStaminaBonus = reader.Read<float>(),
                 staminaRegenBonus = reader.Read<float>(),
                 stamina = reader.Read<float>(),
@@ -300,24 +262,11 @@ namespace GAUNTLET.Rollback {
                 mantleVerticalTime = reader.Read<float>(),
                 mantleJumpBuffered = reader.Read<bool>(),
                 slopeLimit = reader.Read<float>(),
-                rigidbodyPushForce = reader.Read<float>(),
                 defaultHeight = reader.Read<float>(),
                 crouchingHeight = reader.Read<float>(),
                 crouchingSpeed = reader.Read<float>(),
-                toggleCrouch = reader.Read<bool>(),
                 slidingEnabled = reader.Read<bool>(),
-                laddersEnabled = reader.Read<bool>(),
-                angledLaddersEnabled = reader.Read<bool>(),
-                climbingLadder = reader.Read<bool>(),
-                ladderNormal = reader.Read<Vector3>(),
-                ladderDirection = reader.Read<Vector3>(),
-                ladderClimbDir = reader.Read<Vector3>(),
-                ladderVelocity = reader.Read<Vector3>(),
-                underwater = reader.Read<bool>(),
-                cameraUnderwater = reader.Read<bool>(),
                 grounded = reader.Read<bool>(),
-                groundedTemp = reader.Read<bool>(),
-                fallingVelocity = reader.Read<float>(),
                 useStepOffset = reader.Read<bool>(),
                 stepOffset = reader.Read<float>(),
                 meleeState = reader.Read<MoveData.MeleeState>(),

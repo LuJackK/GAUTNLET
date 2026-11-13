@@ -46,58 +46,13 @@ namespace Fragsurf.Movement {
         private PlayerHealthBillboard _healthBillboard;
 
         public bool UseFishNetPredictionPipeline => NetworkObject != null && NetworkObject.EnablePrediction;
-        public bool UseLegacyAuthoritativeBroadcast => false;
-        public bool UseLegacyInputObserverBroadcast => false;
-        public bool UseLegacyFrameValidation => false;
         public bool IsPureClientProxy => IsClientInitialized && !IsServerInitialized && !DebugHasLocalAuthority;
         public bool DebugHasLocalAuthority => HasLocalAuthority();
         public int RollbackTick => (_rollback != null) ? _rollback.CurrentTick : InputFrame.InvalidFrame;
         public int RollbackCount => (_rollback != null) ? _rollback.RollbackCount : 0;
         public int LastCorrectedTick => (_rollback != null) ? _rollback.LastCorrectedTick : InputFrame.InvalidFrame;
-        internal CorrectionDecision LastCorrectionDecision => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.LastDecision
-            : CorrectionDecision.Ignore;
-        public string LastCorrectionPrimaryReason => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.LastPrimaryReason
-            : string.Empty;
-        public string LastCorrectionSummary => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.LastSummary
-            : string.Empty;
-        public float LastCorrectionWeightedScore => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.LastWeightedScore
-            : 0f;
-        public int CorrectionObserveStreak => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.ConsecutiveObserveCount
-            : 0;
-        public int ReplicateTicksProcessed => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.ReplicateTicksProcessed
-            : 0;
         public int ReconcilePacketsReceived => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.ReconcilePacketsReceived
-            : 0;
-        public int SpectatorPresentationApplications => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.SpectatorPresentationApplications
-            : 0;
-        public int LastReplicateFrame => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.LastReplicateFrame
-            : InputFrame.InvalidFrame;
-        public int LastSpectatorPresentationFrame => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.LastSpectatorPresentationFrame
-            : InputFrame.InvalidFrame;
-        public int MissingPredictedStateCount => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.MissingPredictedStateCount
-            : 0;
-        public int IgnoredCorrectionCount => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.IgnoredCount
-            : 0;
-        public int ObserveOnlyCorrectionCount => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.ObserveOnlyCount
-            : 0;
-        public int HardCorrectionCount => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.HardCorrectCount
-            : 0;
-        public int ForceCorrectionCount => (_predictionReconcileService != null)
-            ? _predictionReconcileService.Diagnostics.ForceCorrectCount
+            ? _predictionReconcileService.ReconcilePacketsReceived
             : 0;
 
         internal SurfCharacter Character => _character;
@@ -105,8 +60,6 @@ namespace Fragsurf.Movement {
         internal PlayerAiming PlayerAiming => _playerAiming;
         internal bool EnforceCameraOwnershipInvariant => _enforceCameraOwnershipInvariant;
         internal bool EnforceVirtualCameraOwnershipInvariant => _enforceVirtualCameraOwnershipInvariant;
-        // Collision and melee cancellation must consume crouch on every peer.
-        internal bool ShouldIgnoreCrouchForForeignSimulation => false;
         internal bool HasEnabledInputCollector => _inputCollector != null && _inputCollector.enabled;
         internal bool HasResolvedLocalConnection => Owner != null && Owner.IsValid && LocalConnection != null && LocalConnection.IsValid;
         internal TimeManager NetworkTimeManager => TimeManager;

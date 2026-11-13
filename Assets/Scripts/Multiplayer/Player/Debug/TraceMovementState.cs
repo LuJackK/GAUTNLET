@@ -22,9 +22,6 @@ namespace Fragsurf.Movement {
         public TraceVector origin;
         public TraceVector viewAngles;
         public TraceVector velocity;
-        public int forwardMove;
-        public int sideMove;
-        public int upMove;
         public int surfaceFriction;
         public int gravityFactor;
         public int walkFactor;
@@ -37,7 +34,6 @@ namespace Fragsurf.Movement {
         public bool jumping;
         public int crouchLerp;
         public int renderCrouchLerp;
-        public bool uncrouchDown;
         public int maxStaminaBonus;
         public int staminaRegenBonus;
         public int stamina;
@@ -79,24 +75,11 @@ namespace Fragsurf.Movement {
         public int mantleVerticalTime;
         public bool mantleJumpBuffered;
         public int slopeLimit;
-        public int rigidbodyPushForce;
         public int defaultHeight;
         public int crouchingHeight;
         public int crouchingSpeed;
-        public bool toggleCrouch;
         public bool slidingEnabled;
-        public bool laddersEnabled;
-        public bool angledLaddersEnabled;
-        public bool climbingLadder;
-        public TraceVector ladderNormal;
-        public TraceVector ladderDirection;
-        public TraceVector ladderClimbDir;
-        public TraceVector ladderVelocity;
-        public bool underwater;
-        public bool cameraUnderwater;
         public bool grounded;
-        public bool groundedTemp;
-        public int fallingVelocity;
         public bool useStepOffset;
         public int stepOffset;
         public int meleeState;
@@ -130,9 +113,6 @@ namespace Fragsurf.Movement {
             origin = TraceVector.Copy(s.origin),
             viewAngles = TraceVector.Copy(s.viewAngles),
             velocity = TraceVector.Copy(s.velocity),
-            forwardMove = Bits(s.forwardMove),
-            sideMove = Bits(s.sideMove),
-            upMove = Bits(s.upMove),
             surfaceFriction = Bits(s.surfaceFriction),
             gravityFactor = Bits(s.gravityFactor),
             walkFactor = Bits(s.walkFactor),
@@ -145,7 +125,6 @@ namespace Fragsurf.Movement {
             jumping = s.jumping,
             crouchLerp = Bits(s.crouchLerp),
             renderCrouchLerp = Bits(s.renderCrouchLerp),
-            uncrouchDown = s.uncrouchDown,
             maxStaminaBonus = Bits(s.maxStaminaBonus),
             staminaRegenBonus = Bits(s.staminaRegenBonus),
             stamina = Bits(s.stamina),
@@ -187,24 +166,11 @@ namespace Fragsurf.Movement {
             mantleVerticalTime = Bits(s.mantleVerticalTime),
             mantleJumpBuffered = s.mantleJumpBuffered,
             slopeLimit = Bits(s.slopeLimit),
-            rigidbodyPushForce = Bits(s.rigidbodyPushForce),
             defaultHeight = Bits(s.defaultHeight),
             crouchingHeight = Bits(s.crouchingHeight),
             crouchingSpeed = Bits(s.crouchingSpeed),
-            toggleCrouch = s.toggleCrouch,
             slidingEnabled = s.slidingEnabled,
-            laddersEnabled = s.laddersEnabled,
-            angledLaddersEnabled = s.angledLaddersEnabled,
-            climbingLadder = s.climbingLadder,
-            ladderNormal = TraceVector.Copy(s.ladderNormal),
-            ladderDirection = TraceVector.Copy(s.ladderDirection),
-            ladderClimbDir = TraceVector.Copy(s.ladderClimbDir),
-            ladderVelocity = TraceVector.Copy(s.ladderVelocity),
-            underwater = s.underwater,
-            cameraUnderwater = s.cameraUnderwater,
             grounded = s.grounded,
-            groundedTemp = s.groundedTemp,
-            fallingVelocity = Bits(s.fallingVelocity),
             useStepOffset = s.useStepOffset,
             stepOffset = Bits(s.stepOffset),
             meleeState = (int)s.meleeState,

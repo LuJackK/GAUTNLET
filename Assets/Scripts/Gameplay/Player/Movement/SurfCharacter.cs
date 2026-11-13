@@ -25,7 +25,6 @@ namespace Fragsurf.Movement {
         public Vector3 colliderSize = new Vector3 (1f, 2f, 1f);
         [HideInInspector] public ColliderType collisionType { get { return ColliderType.Box; } } // Keep existing prefab collider choice stable.
         public float weight = 75f;
-        public float rigidbodyPushForce = 2f;
         public bool solidCollider = false;
 
         [Header("View Settings")]
@@ -41,8 +40,6 @@ namespace Fragsurf.Movement {
         [Header ("Features")]
         public bool crouchingEnabled = true;
         public bool slidingEnabled = false;
-        [HideInInspector] public bool laddersEnabled = false;
-        [HideInInspector] public bool supportAngledLadders = false;
 
         [Header ("Step offset (can be buggy, enable at your own risk)")]
         public bool useStepOffset = false;
@@ -246,11 +243,7 @@ namespace Fragsurf.Movement {
 
             _moveData.slopeLimit = movementConfig.slopeLimit;
 
-            _moveData.rigidbodyPushForce = rigidbodyPushForce;
-
             _moveData.slidingEnabled = slidingEnabled;
-            _moveData.laddersEnabled = laddersEnabled;
-            _moveData.angledLaddersEnabled = supportAngledLadders;
 
             _moveData.playerTransform = transform;
             _moveData.viewTransform = viewTransform;
@@ -401,14 +394,8 @@ namespace Fragsurf.Movement {
             UpdateParryState(ref state);
             UpdateMeleeState(ref state, deltaTime);
             
-            // Water and ladders are retired; trigger/render state cannot affect replay.
-            state.underwater = state.cameraUnderwater = state.climbingLadder = false;
-
-            if (ShouldIgnoreCrouchForForeignSimulation()) {
-                StripCrouchState(ref state);
-            } else if (allowCrouch) {
+            if (allowCrouch)
                 _controller.Crouch (this, movementConfig, deltaTime);
-            }
 
             _controller.ProcessMovement (this, movementConfig, deltaTime);
             state.renderCrouchLerp = state.crouchLerp;
@@ -519,13 +506,10 @@ namespace Fragsurf.Movement {
                 staminaRegenBonus = _moveData != null ? _moveData.staminaRegenBonus : 0f,
                 canAirDash = true,
                 slopeLimit = (movementConfig != null) ? movementConfig.slopeLimit : 45f,
-                rigidbodyPushForce = rigidbodyPushForce,
                 defaultHeight = defaultHeight,
                 crouchingHeight = crouchingHeightMultiplier,
                 crouchingSpeed = crouchingSpeed,
                 slidingEnabled = slidingEnabled,
-                laddersEnabled = laddersEnabled,
-                angledLaddersEnabled = supportAngledLadders,
                 useStepOffset = useStepOffset,
                 stepOffset = stepOffset
             };
@@ -551,9 +535,6 @@ namespace Fragsurf.Movement {
         public void RefreshRuntimeStateFromMoveData() {
             if (_moveData == null)
                 return;
-
-            if (ShouldIgnoreCrouchForForeignSimulation())
-                StripCrouchState(ref _moveData);
 
             SyncRuntimeStateFromMoveData();
         }
@@ -646,6 +627,7 @@ namespace Fragsurf.Movement {
                 _isVisualDashing = true;
                 _visualDashProgress = 0f;
                 _visualDashDuration = _moveData.currentDashDuration;
+                _visualDashAir = _moveData.airDashing;
                 
                 Vector3 dashDir = new Vector3(_moveData.velocity.x, 0, _moveData.velocity.z).normalized;
                 if (dashDir.sqrMagnitude == 0 && renderMesh != null) dashDir = renderMesh.parent.forward;
@@ -658,7 +640,7 @@ namespace Fragsurf.Movement {
                 _visualDashProgress += Time.deltaTime;
                 
                 // Determine speed multiplier based on dash type
-                float speedMultiplier = (_visualDashDuration == movementConfig.airDashDuration) ? movementConfig.airDashAnimationSpeedMultiplier : movementConfig.dashAnimationSpeedMultiplier;
+                float speedMultiplier = _visualDashAir ? movementConfig.airDashAnimationSpeedMultiplier : movementConfig.dashAnimationSpeedMultiplier;
                 if (speedMultiplier <= 0f) speedMultiplier = 1f; // Prevent div by zero
                 
                 float totalVisualDuration = _visualDashDuration / speedMultiplier;
@@ -826,7 +808,6 @@ namespace Fragsurf.Movement {
             sb.AppendLine(!string.IsNullOrWhiteSpace(_currentMeleeQueryDiagnostics)
                 ? _currentMeleeQueryDiagnostics
                 : "melee query: unavailable");
-            sb.AppendLine($"water state: underwater={state.underwater}, cameraUnderwater={state.cameraUnderwater}");
 
             int slot = PositiveMod(frame, DIAGNOSTIC_BUFFER_SIZE);
             _simulationDiagnosticBuffer[slot] = sb.ToString().TrimEnd();
@@ -883,25 +864,6 @@ namespace Fragsurf.Movement {
             state.slideRequested = crouchHeld;
             // crouching is the actual collider stance; Crouch resolves the request.
             
-            bool moveLeft = state.horizontalAxis < 0f;
-            bool moveRight = state.horizontalAxis > 0f;
-            bool moveFwd = state.verticalAxis > 0f;
-            bool moveBack = state.verticalAxis < 0f;
-
-            if (!moveLeft && !moveRight)
-                state.sideMove = 0f;
-            else if (moveLeft)
-                state.sideMove = -moveConfig.acceleration;
-            else if (moveRight)
-                state.sideMove = moveConfig.acceleration;
-
-            if (!moveFwd && !moveBack)
-                state.forwardMove = 0f;
-            else if (moveFwd)
-                state.forwardMove = moveConfig.acceleration;
-            else if (moveBack)
-                state.forwardMove = -moveConfig.acceleration;
-            
             state.viewAngles = new Vector3(input.LookPitch, input.LookYaw, 0f);
 
         }
@@ -927,30 +889,6 @@ namespace Fragsurf.Movement {
             }
 
             state.isParrying = state.parryTimer > 0f;
-        }
-
-        private bool ShouldIgnoreCrouchForForeignSimulation() {
-            return _networkedCharacter != null && _networkedCharacter.ShouldIgnoreCrouchForForeignSimulation;
-        }
-
-        private void StripCrouchState(ref MoveData state) {
-            if (state == null)
-                return;
-
-            state.crouching = false;
-            state.crouchLerp = 0f;
-            state.renderCrouchLerp = 0f;
-            state.uncrouchDown = false;
-        }
-
-        private void DisableInput () {
-
-            _moveData.verticalAxis = 0f;
-            _moveData.horizontalAxis = 0f;
-            _moveData.sideMove = 0f;
-            _moveData.forwardMove = 0f;
-            _moveData.wishJump = false;
-
         }
 
         /// <summary>
@@ -1145,22 +1083,6 @@ namespace Fragsurf.Movement {
             _moveData.gotParriedThisFrame = true;
         }
 
-        [System.Obsolete("Legacy method. Melee hit detection now handled by Hitbox component. Use ProcessHitboxes() instead.", false)]
-        private void OnMeleeHit(Hurtbox target) {
-            Debug.Log($"[SurfCharacter] OnMeleeHit Triggered! Target: {target.name}");
-            _moveData.hasHitTarget = true;
-            
-            // Stop horizontal momentum on hit
-            _moveData.velocity.x = 0f;
-            _moveData.velocity.z = 0f;
-        }
-
-        [System.Obsolete("Legacy method. Melee hit detection now handled by Hitbox component. Use ProcessHitboxes() instead.", false)]
-        private void CheckMeleeHit()
-        {
-            // Removed legacy hit detection logic
-        }
-
         private void SetTurnClamp(float val) {
             if (_playerAiming != null) {
                 _playerAiming.maxTurnSpeed = val;
@@ -1174,6 +1096,7 @@ namespace Fragsurf.Movement {
         private bool _isVisualDashing = false;
         private float _visualDashProgress = 0f;
         private float _visualDashDuration = 0f;
+        private bool _visualDashAir = false;
         private Vector3 _visualDashDir = Vector3.forward;
 
         private static int PositiveMod(int value, int modulus) {

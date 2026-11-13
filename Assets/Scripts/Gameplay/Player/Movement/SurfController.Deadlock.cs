@@ -1,15 +1,20 @@
 using UnityEngine;
 
 namespace Fragsurf.Movement {
-    // Deadlock movement model. Rules follow Research/DeadlockMovement/BEHAVIOURS.md; IDs such as
+    // The movement tick. Rules follow Research/DeadlockMovement/BEHAVIOURS.md; IDs such as
     // B-GND-01 refer to its entries. Values come from MovementConfig.deadlock (metres and seconds).
-    // Ground detection, collision and crouch stance are shared with the legacy model.
+    // Heavy melee is GAUNTLET's own mechanic and replaces the walking rules while it is active.
     public partial class SurfController {
         private const float DeadlockZeroSpeed = 0.1f * DeadlockMovementConfig.Unit;
 
-        private void ProcessDeadlockMovement(ISurfControllable surfer, MovementConfig config, float dt) {
+        public void ProcessMovement(ISurfControllable surfer, MovementConfig config, float dt) {
+            _surfer = surfer;
+            if (dt <= 0f) return;
             MoveData s = surfer.moveData;
             DeadlockMovementConfig d = config.deadlock;
+            bool melee = s.moveType == MoveType.HeavyMelee;
+            // A charge started during a mantle abandons the mantle path.
+            if (melee) s.mantling = s.mantleJumpBuffered = false;
 
             s.dashTimer = Mathf.Max(0f, s.dashTimer - dt);
             s.dashCooldownTimer = Mathf.Max(0f, s.dashCooldownTimer - dt);
@@ -20,8 +25,7 @@ namespace Fragsurf.Movement {
             if (!s.isDashing) s.airDashing = false;
             float regenTime = Mathf.Max(0f, dt - s.staminaRegenTimer);
             s.staminaRegenTimer = Mathf.Max(0f, s.staminaRegenTimer - dt);
-            float regenRate = Mathf.Max(0f, d.staminaRegenRate + s.staminaRegenBonus);
-            s.stamina = Mathf.MoveTowards(s.stamina, config.GetMaxStamina(s), regenRate * regenTime);
+            s.stamina = Mathf.MoveTowards(s.stamina, config.GetMaxStamina(s), config.GetStaminaRegenRate(s) * regenTime);
             s.jumpTimer += dt;
             s.wallJumpFatigueTime = Mathf.Min(s.wallJumpFatigueTime + dt, 10f);
             s.dashJumpAirControlTimer = Mathf.Max(0f, s.dashJumpAirControlTimer - dt);
@@ -107,10 +111,15 @@ namespace Fragsurf.Movement {
                     s.velocity.x = planar.x;
                     s.velocity.z = planar.z;
                 }
+            } else if (melee) {
+                MoveHeavyMelee(s, config, wish, dt);
             }
 
-            // B-AIR-01: gravity is off during an air dash and a mantle.
-            if (!s.grounded && !(s.isDashing && s.airDashing) && !s.mantling)
+            // B-AIR-01: gravity is off during an air dash and a mantle. A melee charge hovers,
+            // including when entered during a fall.
+            if (melee && s.meleeState == MoveData.MeleeState.Charging)
+                s.velocity.y = 0f;
+            else if (!s.grounded && !(s.isDashing && s.airDashing) && !s.mantling)
                 s.velocity.y -= d.gravity * s.gravityFactor * dt;
             Vector3 capped = Vector3.ClampMagnitude(Planar(s.velocity), config.maxVelocity);
             s.velocity.x = capped.x;
@@ -121,9 +130,8 @@ namespace Fragsurf.Movement {
                 s.slideDirection = Planar(s.velocity).normalized;
             }
             s.jumping = !s.grounded && s.velocity.y > 0f;
-            s.groundedTemp = s.grounded;
             if (surfer is SurfCharacter character)
-                character.SetMovementQueryDiagnostics($"model=deadlock, grounded={s.grounded}, normal={normal}, sliding={s.sliding}, velocity={s.velocity}");
+                character.SetMovementQueryDiagnostics($"grounded={s.grounded}, normal={normal}, sliding={s.sliding}, velocity={s.velocity}");
         }
 
         // B-DSH-01 / B-DSH-02: dash direction is the input relative to view yaw, or forward.

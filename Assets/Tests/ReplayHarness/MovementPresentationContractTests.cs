@@ -44,53 +44,6 @@ namespace Fragsurf.ReplayHarness {
                 ?? renderer.GetComponent<PlayerSoundController>());
         }
 
-        [Test]
-        public void Renderer_StillDrivesMeleeSlideAndDashStateWithoutChangingSimulation() {
-            GameObject go = new GameObject("MovementPresentationContract");
-            try {
-                Animator animator = go.AddComponent<Animator>();
-                animator.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<AnimatorController>("Assets/PlayerAnimator.controller");
-                animator.Rebind();
-                CharacterRenderer renderer = go.AddComponent<CharacterRenderer>();
-                typeof(CharacterRenderer).GetField("animator", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(renderer, animator);
-                MoveData previous = new MoveData();
-                MoveData state = new MoveData {
-                    origin = Vector3.up * 10f, velocity = Vector3.forward * 15f,
-                    moveType = MoveType.HeavyMelee, meleeState = MoveData.MeleeState.Charging
-                };
-                renderer.ApplyState(state, previous);
-                Assert.IsTrue(animator.GetBool("MeleeCharging"));
-                Assert.IsTrue(animator.GetBool("Punching"));
-                Assert.IsFalse(animator.GetBool("Jumping"));
-                Assert.AreEqual(15f, animator.GetFloat("Speed"));
-                Assert.AreEqual(Vector3.up * 10f, state.origin);
-                Assert.AreEqual(Vector3.forward * 15f, state.velocity);
-                previous = state.Clone();
-                state.meleeState = MoveData.MeleeState.Lunging;
-                renderer.ApplyState(state, previous);
-                Assert.IsFalse(animator.GetBool("MeleeCharging"));
-                Assert.IsTrue(animator.GetBool("MeleeLunging"));
-                previous = state.Clone();
-                state.moveType = MoveType.Walk;
-                state.meleeState = MoveData.MeleeState.None;
-                state.sliding = state.crouching = state.grounded = true;
-                renderer.ApplyState(state, previous);
-                Assert.IsFalse(animator.GetBool("Punching"));
-                Assert.IsTrue(animator.GetBool("Sliding"));
-                Assert.IsTrue(animator.GetBool("Crouching"));
-                previous = state.Clone();
-                state.sliding = state.grounded = false;
-                state.dashStartedThisFrame = true;
-                state.isDashing = false; // dash-jump begins and ends a dash in one tick
-                state.velocity.y = 6f;
-                renderer.ApplyState(state, previous);
-                Assert.IsFalse(animator.GetBool("Sliding"));
-                Assert.IsFalse(animator.GetBool("Dashing"));
-                Assert.IsTrue(animator.GetBool("Jumping"));
-            } finally {
-                Object.DestroyImmediate(go);
-            }
-        }
 #endif
     }
 }

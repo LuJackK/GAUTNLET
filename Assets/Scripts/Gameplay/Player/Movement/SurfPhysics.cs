@@ -9,11 +9,9 @@ namespace Fragsurf.Movement {
         public const float SurfSlope = 0.7f;
         private static readonly Collider[] Overlaps = new Collider[128];
 
-        public static void ResolveCollisions(Collider collider, ref Vector3 origin, ref Vector3 velocity,
-            float rigidbodyPushForce, float deltaTime, float velocityMultiplier = 1f,
-            float stepOffset = 0f, ISurfControllable surfer = null) {
-            // Old optional arguments remain for source compatibility. Stepping is
-            // performed by the swept motor, and untracked rigidbody impulses are retired.
+        // Pushes origin out of overlapping geometry and removes velocity into it. Rigidbodies are
+        // never pushed: the world is read-only during prediction and replay.
+        public static void ResolveCollisions(Collider collider, ref Vector3 origin, ref Vector3 velocity) {
             for (int iteration = 0; iteration < 8; iteration++) {
                 Collider[] hits = Overlaps;
                 int count = CollectOverlaps(collider, origin, ref hits);

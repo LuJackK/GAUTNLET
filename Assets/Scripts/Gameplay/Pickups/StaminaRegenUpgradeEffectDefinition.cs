@@ -33,7 +33,7 @@ namespace GAUNTLET.Gameplay.Pickups
             if (maxRegenRate > 0f)
                 nextRate = Mathf.Min(nextRate, maxRegenRate);
 
-            character.moveData.staminaRegenBonus = nextRate - character.movementConfig.staminaRegenRate;
+            character.moveData.staminaRegenBonus = nextRate - character.movementConfig.deadlock.staminaRegenRate;
         }
     }
 }

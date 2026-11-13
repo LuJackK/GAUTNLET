@@ -10,18 +10,13 @@ namespace Fragsurf.Movement {
         private readonly NetworkedCharacter _owner;
         private readonly AuthoritativeMoveDataSnapshotBuffer _spectatorSnapshots = new AuthoritativeMoveDataSnapshotBuffer();
 
-        private readonly CorrectionGateConfig _correctionGateConfig = CorrectionGateConfig.CreateConservativeDefaults();
-        private readonly StateDivergenceEvaluator _divergenceEvaluator;
-        private readonly CorrectionGateDiagnosticsSnapshot _diagnostics = new CorrectionGateDiagnosticsSnapshot();
-        private int _consecutiveObserveCount;
         private bool _suppressReplay;
         private int _traceReplayPass;
 
-        internal CorrectionGateDiagnosticsSnapshot Diagnostics => _diagnostics;
+        internal int ReconcilePacketsReceived { get; private set; }
 
         public NetworkedCharacterPredictionReconcileService(NetworkedCharacter owner) {
             _owner = owner;
-            _divergenceEvaluator = new StateDivergenceEvaluator(_correctionGateConfig);
         }
 
         public void RunReplicate(NetworkedCharacterReplicateData replicateData,
@@ -64,9 +59,6 @@ namespace Fragsurf.Movement {
                 return;
             }
 
-            _diagnostics.ReplicateTicksProcessed++;
-            _diagnostics.LastReplicateFrame = input.frame;
-
             if (state.ContainsTicked()) {
                 lastTickedInput = input;
                 hasLastTickedInput = true;
@@ -78,7 +70,7 @@ namespace Fragsurf.Movement {
             rollback.SimulatePredictedTick(input, deltaTime, !state.ContainsReplayed());
             NetcodeTraceRecorder.Record(_owner, "postTick", input.frame, _owner.CurrentMoveData, input, true,
                 pass: state.ContainsReplayed() ? _traceReplayPass : 0, delta: deltaTime);
-            ApplySpectatorPresentation(input.frame);
+            _owner.ApplySpectatorPresentationYawFromCurrentState();
         }
 
         internal static bool TryResolveInput(NetworkedCharacterReplicateData data, ReplicateState state,
@@ -133,21 +125,16 @@ namespace Fragsurf.Movement {
                 DashDirection = (state != null) ? state.dashDirection : Vector3.zero,
                 AirDashing = BoolToByte(state != null && state.airDashing),
                 Grounded = BoolToByte(state != null && state.grounded),
-                GroundedTemp = BoolToByte(state != null && state.groundedTemp),
                 Jumping = BoolToByte(state != null && state.jumping),
                 MoveType = (byte)((state != null) ? (int)state.moveType : (int)MoveType.Walk),
-                ForwardMove = (state != null) ? state.forwardMove : 0f,
-                SideMove = (state != null) ? state.sideMove : 0f,
                 VerticalAxis = (state != null) ? state.verticalAxis : 0f,
                 HorizontalAxis = (state != null) ? state.horizontalAxis : 0f,
                 SurfaceFriction = (state != null) ? state.surfaceFriction : 0f,
                 GravityFactor = (state != null) ? state.gravityFactor : 0f,
                 WalkFactor = (state != null) ? state.walkFactor : 0f,
-                FallingVelocity = (state != null) ? state.fallingVelocity : 0f,
                 Crouching = BoolToByte(state != null && state.crouching),
                 CrouchLerp = (state != null) ? state.crouchLerp : 0f,
                 RenderCrouchLerp = (state != null) ? state.renderCrouchLerp : 0f,
-                UncrouchDown = BoolToByte(state != null && state.uncrouchDown),
                 Sliding = BoolToByte(state != null && state.sliding),
                 WasSliding = BoolToByte(state != null && state.wasSliding),
                 SlideSpeedCurrent = (state != null) ? state.slideSpeedCurrent : 0f,
@@ -219,7 +206,7 @@ namespace Fragsurf.Movement {
             if (reconcileData.Frame < 0)
                 return;
 
-            _diagnostics.ReconcilePacketsReceived++;
+            ReconcilePacketsReceived++;
 
             RollbackManager rollback = _owner.RollbackManager;
             MoveData predictedState = null;
@@ -241,40 +228,17 @@ namespace Fragsurf.Movement {
 
             if (_owner.IsPureClientProxy) {
                 _spectatorSnapshots.Store(reconcileData.Frame, authoritativeState);
-                UpdateSpectatorDiagnostics(reconcileData.Frame);
                 UpdateSpectatorPresentation();
                 return;
             }
 
-            StateDivergenceReport report;
-            if (!hasPredictedState) {
-                report = new StateDivergenceReport {
-                    HasPredictedState = false,
-                    Decision = CorrectionDecision.HardCorrect,
-                    PrimaryReason = "Missing predicted state",
-                    Summary = $"HardCorrect | reason=Missing predicted state for authoritative frame {reconcileData.Frame}"
-                };
-                _diagnostics.MissingPredictedStateCount++;
-            } else {
-                report = _divergenceEvaluator.Evaluate(predictedState,
-                                                       authoritativeState,
-                                                       _consecutiveObserveCount,
-                                                       !_owner.DebugHasLocalAuthority);
-            }
-
-            UpdateDiagnostics(report, reconcileData.Frame);
-            LogCorrectionDecision(report, reconcileData.Frame);
-            NetcodeTraceRecorder.Record(_owner, "correctionDecision", reconcileData.Frame,
-                reason: report.Decision + ": " + report.PrimaryReason + "; baseline always restored by FishNet path",
-                sourceTick: traceSourceTick, pass: _traceReplayPass);
-
-            // The gate remains diagnostic. FishNet will replay even when the
-            // difference is small, so every reconcile must restore its baseline.
+            // FishNet replays after every reconcile, however small the difference,
+            // so every reconcile must restore its baseline.
             rollback.RestoreAuthoritativeState(authoritativeState);
             NetcodeTraceRecorder.Record(_owner, "restored", reconcileData.Frame, _owner.CurrentMoveData,
                 sourceTick: traceSourceTick, pass: _traceReplayPass);
             character.RefreshRuntimeStateFromMoveData();
-            ApplySpectatorPresentation(reconcileData.Frame);
+            _owner.ApplySpectatorPresentationYawFromCurrentState();
         }
 
         public void UpdateSpectatorPresentation() {
@@ -287,8 +251,6 @@ namespace Fragsurf.Movement {
             _owner.ApplySpectatorPresentationState(presentationState);
             NetcodeTraceRecorder.Record(_owner, "presentation", presentationState.frame, presentationState,
                 reason: "proxy authoritative interpolation; not equivalent to owner simulation");
-            _diagnostics.SpectatorPresentationApplications++;
-            _diagnostics.LastSpectatorPresentationFrame = presentationState.frame;
         }
 
         public void ResetSpectatorPresentationBuffer() {
@@ -297,7 +259,6 @@ namespace Fragsurf.Movement {
 
         public void ResetSession() {
             _suppressReplay = false;
-            _consecutiveObserveCount = 0;
             _spectatorSnapshots.Clear();
         }
 
@@ -336,21 +297,16 @@ namespace Fragsurf.Movement {
             state.dashDirection = reconcileData.DashDirection;
             state.airDashing = ByteToBool(reconcileData.AirDashing);
             state.grounded = ByteToBool(reconcileData.Grounded);
-            state.groundedTemp = ByteToBool(reconcileData.GroundedTemp);
             state.jumping = ByteToBool(reconcileData.Jumping);
             state.moveType = (MoveType)Mathf.Clamp(reconcileData.MoveType, (byte)MoveType.None, (byte)MoveType.HeavyMelee);
-            state.forwardMove = reconcileData.ForwardMove;
-            state.sideMove = reconcileData.SideMove;
             state.verticalAxis = reconcileData.VerticalAxis;
             state.horizontalAxis = reconcileData.HorizontalAxis;
             state.surfaceFriction = reconcileData.SurfaceFriction;
             state.gravityFactor = reconcileData.GravityFactor;
             state.walkFactor = reconcileData.WalkFactor;
-            state.fallingVelocity = reconcileData.FallingVelocity;
             state.crouching = ByteToBool(reconcileData.Crouching);
             state.crouchLerp = reconcileData.CrouchLerp;
             state.renderCrouchLerp = reconcileData.RenderCrouchLerp;
-            state.uncrouchDown = ByteToBool(reconcileData.UncrouchDown);
             state.sliding = ByteToBool(reconcileData.Sliding);
             state.wasSliding = ByteToBool(reconcileData.WasSliding);
             state.slideSpeedCurrent = reconcileData.SlideSpeedCurrent;
@@ -397,13 +353,6 @@ namespace Fragsurf.Movement {
             state.lastConsumedJumpPressFrame = reconcileData.LastConsumedJumpPressFrame;
             state.lastConsumedDashPressFrame = reconcileData.LastConsumedDashPressFrame;
 
-            if (_owner.ShouldIgnoreCrouchForForeignSimulation) {
-                state.crouching = false;
-                state.crouchLerp = 0f;
-                state.renderCrouchLerp = 0f;
-                state.uncrouchDown = false;
-            }
-
             return state;
         }
 
@@ -416,13 +365,10 @@ namespace Fragsurf.Movement {
                     ? template.viewTransformDefaultLocalPos
                     : (character != null && character.viewTransform != null ? character.viewTransform.localPosition : Vector3.zero),
                 slopeLimit = template != null ? template.slopeLimit : (character != null && character.movementConfig != null ? character.movementConfig.slopeLimit : 45f),
-                rigidbodyPushForce = template != null ? template.rigidbodyPushForce : (character != null ? character.rigidbodyPushForce : 1f),
                 defaultHeight = template != null ? template.defaultHeight : 2f,
                 crouchingHeight = template != null ? template.crouchingHeight : (character != null ? character.crouchingHeightMultiplier : 1f),
                 crouchingSpeed = template != null ? template.crouchingSpeed : (character != null ? character.crouchingSpeed : 10f),
                 slidingEnabled = template != null ? template.slidingEnabled : character != null && character.slidingEnabled,
-                laddersEnabled = template != null ? template.laddersEnabled : character != null && character.laddersEnabled,
-                angledLaddersEnabled = template != null ? template.angledLaddersEnabled : character != null && character.supportAngledLadders,
                 useStepOffset = template != null ? template.useStepOffset : character != null && character.useStepOffset,
                 stepOffset = template != null ? template.stepOffset : (character != null ? character.stepOffset : 0f)
             };
@@ -436,95 +382,12 @@ namespace Fragsurf.Movement {
             return value != 0;
         }
 
-        private void ApplySpectatorPresentation(int frame) {
-            _owner.ApplySpectatorPresentationYawFromCurrentState();
-
-            if (_owner.DebugHasLocalAuthority)
-                return;
-
-            _diagnostics.SpectatorPresentationApplications++;
-            _diagnostics.LastSpectatorPresentationFrame = frame;
-        }
-
         private float GetSpectatorPresentationFrame() {
             if (_owner.NetworkTimeManager == null)
                 return _spectatorSnapshots.LatestFrame;
 
             float tickPercent = Mathf.Clamp01((float)_owner.NetworkTimeManager.GetTickPercentAsDouble());
             return (float)_owner.NetworkTimeManager.Tick - SpectatorInterpolationDelayTicks + tickPercent;
-        }
-
-        private void UpdateSpectatorDiagnostics(int frame) {
-            _diagnostics.LastFrame = frame;
-            _diagnostics.LastDecision = CorrectionDecision.Ignore;
-            _diagnostics.LastWeightedScore = 0f;
-            _diagnostics.LastPrimaryReason = "Pure client proxy spectator presentation";
-            _diagnostics.LastSummary = $"SpectatorPresentation | authoritative frame {frame} buffered";
-            _consecutiveObserveCount = 0;
-            _diagnostics.ConsecutiveObserveCount = 0;
-        }
-
-        private void UpdateDiagnostics(StateDivergenceReport report, int frame) {
-            _diagnostics.LastFrame = frame;
-            _diagnostics.LastDecision = report.Decision;
-            _diagnostics.LastWeightedScore = report.WeightedScore;
-            _diagnostics.LastPrimaryReason = report.PrimaryReason ?? string.Empty;
-            _diagnostics.LastSummary = report.Summary ?? string.Empty;
-
-            switch (report.Decision) {
-                case CorrectionDecision.Ignore:
-                    _diagnostics.IgnoredCount++;
-                    _consecutiveObserveCount = 0;
-                    break;
-                case CorrectionDecision.ObserveOnly:
-                    _diagnostics.ObserveOnlyCount++;
-                    _consecutiveObserveCount = report.ConsecutiveObserveFrames;
-                    break;
-                case CorrectionDecision.HardCorrect:
-                    _diagnostics.HardCorrectCount++;
-                    _consecutiveObserveCount = 0;
-                    break;
-                case CorrectionDecision.ForceCorrect:
-                    _diagnostics.ForceCorrectCount++;
-                    _consecutiveObserveCount = 0;
-                    break;
-            }
-
-            _diagnostics.ConsecutiveObserveCount = _consecutiveObserveCount;
-        }
-
-        private void LogCorrectionDecision(StateDivergenceReport report, int frame) {
-            if (!NetcodeDebugEngine.IsAvailable)
-                return;
-
-            NetcodeDebugSeverity severity = report.Decision == CorrectionDecision.ForceCorrect
-                ? NetcodeDebugSeverity.Warning
-                : NetcodeDebugSeverity.Info;
-            NetcodeDebugSuspectFlags suspects =
-                (report.Decision == CorrectionDecision.HardCorrect || report.Decision == CorrectionDecision.ForceCorrect)
-                    ? NetcodeDebugSuspectFlags.CorrectionPolicyPressure
-                    : NetcodeDebugSuspectFlags.None;
-
-            NetcodeDebugContext context = new NetcodeDebugContext {
-                ObjectId = _owner.ObjectId,
-                OwnerId = (_owner.Owner != null && _owner.Owner.IsValid) ? _owner.Owner.ClientId : -1,
-                LocalClientId = (_owner.LocalConnection != null && _owner.LocalConnection.IsValid) ? _owner.LocalConnection.ClientId : -1,
-                Tick = (_owner.NetworkTimeManager != null) ? (int)_owner.NetworkTimeManager.Tick : frame,
-                Frame = frame,
-                IsServerInitialized = _owner.IsServerInitialized,
-                IsClientInitialized = _owner.IsClientInitialized,
-                IsOwner = _owner.IsOwner,
-                HasLocalAuthority = _owner.DebugHasLocalAuthority,
-                MoveType = _owner.CurrentMoveData != null ? _owner.CurrentMoveData.moveType.ToString() : string.Empty
-            };
-
-            NetcodeDebugEngine.Log(NetcodeDebugCategory.Divergence,
-                                   severity,
-                                   context,
-                                   report.Summary,
-                                   suspects,
-                                   $"correction-gate-{_owner.ObjectId}-{report.Decision}",
-                                   report.Decision == CorrectionDecision.ObserveOnly ? 0.25f : 0f);
         }
 
         private sealed class AuthoritativeMoveDataSnapshotBuffer {
@@ -615,8 +478,6 @@ namespace Fragsurf.Movement {
                 state.viewAngles = new Vector3(Mathf.LerpAngle(from.viewAngles.x, to.viewAngles.x, t),
                                                Mathf.LerpAngle(from.viewAngles.y, to.viewAngles.y, t),
                                                Mathf.LerpAngle(from.viewAngles.z, to.viewAngles.z, t));
-                state.forwardMove = Mathf.Lerp(from.forwardMove, to.forwardMove, t);
-                state.sideMove = Mathf.Lerp(from.sideMove, to.sideMove, t);
                 state.verticalAxis = Mathf.Lerp(from.verticalAxis, to.verticalAxis, t);
                 state.horizontalAxis = Mathf.Lerp(from.horizontalAxis, to.horizontalAxis, t);
                 state.stamina = Mathf.Lerp(from.stamina, to.stamina, t);
@@ -628,7 +489,6 @@ namespace Fragsurf.Movement {
                 state.surfaceFriction = Mathf.Lerp(from.surfaceFriction, to.surfaceFriction, t);
                 state.gravityFactor = Mathf.Lerp(from.gravityFactor, to.gravityFactor, t);
                 state.walkFactor = Mathf.Lerp(from.walkFactor, to.walkFactor, t);
-                state.fallingVelocity = Mathf.Lerp(from.fallingVelocity, to.fallingVelocity, t);
                 state.crouchLerp = Mathf.Lerp(from.crouchLerp, to.crouchLerp, t);
                 state.renderCrouchLerp = Mathf.Lerp(from.renderCrouchLerp, to.renderCrouchLerp, t);
                 state.slideSpeedCurrent = Mathf.Lerp(from.slideSpeedCurrent, to.slideSpeedCurrent, t);

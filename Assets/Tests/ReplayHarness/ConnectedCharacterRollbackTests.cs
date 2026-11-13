@@ -159,7 +159,7 @@ namespace Fragsurf.ReplayHarness {
             var character = root.AddComponent<SurfCharacter>();
             character.viewTransform = view.transform;
             character.playerRotationTransform = view.transform;
-            character.movementConfig.gravity = 0f;
+            character.movementConfig.deadlock.gravity = 0f;
             root.AddComponent<RollbackManager>();
             NetworkObject nob = root.AddComponent<NetworkObject>();
             SetField(nob, "_enablePrediction", true);

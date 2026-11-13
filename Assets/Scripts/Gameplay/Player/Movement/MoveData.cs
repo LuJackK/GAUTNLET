@@ -5,16 +5,17 @@ namespace Fragsurf.Movement {
     public enum MoveType {
         None,
         Walk,
-        Noclip, // not implemented
-        Ladder, // not implemented
         HeavyMelee
     }
 
+    // Everything the next simulation tick reads. Every value field here is cloned for rollback,
+    // sent in the reconcile payload, serialized (WorldMovementSerializer) and traced
+    // (TraceMovementState); tests fail when a new field is missing from those.
     public class MoveData {
-        
+
         public int frame = -1;
         public InputFrame lastInput = InputFrame.Empty();
-        
+
         ///// Types /////
 
         public enum MeleeState { None, Charging, Lunging, Recovery }
@@ -22,17 +23,14 @@ namespace Fragsurf.Movement {
         ///// Fields /////
 
         public MoveType moveType = MoveType.Walk;
-        
+
         public Transform playerTransform;
         public Transform viewTransform;
         public Vector3 viewTransformDefaultLocalPos;
-        
+
         public Vector3 origin;
         public Vector3 viewAngles;
         public Vector3 velocity;
-        public float forwardMove;
-        public float sideMove;
-        public float upMove;
         public float surfaceFriction = 1f;
         public float gravityFactor = 1f;
         public float walkFactor = 1f;
@@ -45,7 +43,6 @@ namespace Fragsurf.Movement {
         public bool jumping = false;
         public float crouchLerp = 0f;
         public float renderCrouchLerp = 0f;
-        public bool uncrouchDown = false;
 
         // Stamina & Dash
         // Session configuration remains the base; runtime upgrades are rollback state.
@@ -62,23 +59,24 @@ namespace Fragsurf.Movement {
         public int lastConsumedDashPressFrame = -1;
         public int jumpCount = 0;
         public float jumpTimer = 0f;
+        // Remaining late-jump window after walking off ground.
         public float coyoteTimer = 0f;
-        // Deadlock movement model: fixed world direction of the active dash, and
-        // whether that dash started airborne (air dashes accelerate; ground dashes hold speed).
+        // Fixed world direction of the active dash, and whether that dash started airborne
+        // (air dashes accelerate; ground dashes hold speed).
         public Vector3 dashDirection = Vector3.zero;
         public bool airDashing = false;
-        // Deadlock dash-jump: still available in the current ground dash, and remaining extra air control.
+        // Dash-jump: still available in the current ground dash, and remaining extra air control.
         public bool canDashJump = false;
         public float dashJumpAirControlTimer = 0f;
 
-        // Deadlock wall jump: last detected wall normal (zero when none) and where it was seen,
+        // Wall jump: last detected wall normal (zero when none) and where it was seen,
         // time since the fatigue clock restarted, and wall jumps since landing.
         public Vector3 wallNormal = Vector3.zero;
         public Vector3 wallSeenOrigin = Vector3.zero;
         public float wallJumpFatigueTime = 10f;
         public int consecutiveWallJumps = 0;
 
-        // Deadlock mantle: the active path (start, horizontal direction and distance, the mantle
+        // Mantle: the active path (start, horizontal direction and distance, the mantle
         // type's height and vertical time, ledge height minus type height), elapsed time, time spent
         // pushing into a ledge, and a jump pressed near the end of the mantle.
         public bool mantling = false;
@@ -99,36 +97,19 @@ namespace Fragsurf.Movement {
         public float slideSpeedCurrent = 0f;
         public Vector3 slideDirection = Vector3.forward;
         public float slideDelay = 0f;
-        // Deadlock movement model: remaining dash-slide and start-of-slide friction windows.
+        // Remaining dash-slide and start-of-slide friction windows.
         public float dashSlideTimer = 0f;
         public float slideGraceTimer = 0f;
 
-
         public float slopeLimit = 45f;
-
-        public float rigidbodyPushForce = 1f;
 
         public float defaultHeight = 2f;
         public float crouchingHeight = 1f;
         public float crouchingSpeed = 10f;
-        public bool toggleCrouch = false;
 
         public bool slidingEnabled = false;
-        public bool laddersEnabled = false;
-        public bool angledLaddersEnabled = false;
-        
-        public bool climbingLadder = false;
-        public Vector3 ladderNormal = Vector3.zero;
-        public Vector3 ladderDirection = Vector3.forward;
-        public Vector3 ladderClimbDir = Vector3.up;
-        public Vector3 ladderVelocity = Vector3.zero;
-
-        public bool underwater = false;
-        public bool cameraUnderwater = false;
 
         public bool grounded = false;
-        public bool groundedTemp = false;
-        public float fallingVelocity = 0f;
 
         public bool useStepOffset = false;
         public float stepOffset = 0f;
