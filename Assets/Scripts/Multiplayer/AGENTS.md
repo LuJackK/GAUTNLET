@@ -38,7 +38,7 @@ The model today is server authority with owner prediction. The server is either 
 
 ## Known issues
 
-From the November 2026 captures (`MOVEMENT_DETERMINISM_PLAN.md`):
+From the November 2026 paired captures (see Determinism in `MOVEMENT.md`):
 
 - A correction reaches the joinee about 11 ticks after the divergence.
 - When the joinee's frame stalls, the host substitutes inputs and can run the joinee's ticks twice.

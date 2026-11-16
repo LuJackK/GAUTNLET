@@ -92,9 +92,28 @@ Reset new fields on respawn where needed (`SurfCharacter.BuildRespawnState`).
 
 ## Determinism
 
-After a change to simulation code, take a paired LAN capture (`MOVEMENT_DETERMINISM_PHASE1_RUNBOOK.md`) and run `trace_report.py --gate`. The baseline from November 2026 is 17,053 compared ticks with no nondeterminism; every divergence traced to a melee hit, a pickup or a client frame stall.
+After a change to simulation code, take a paired LAN capture (`MOVEMENT_DETERMINISM_PHASE1_RUNBOOK.md`) and run `trace_report.py --gate`. The baseline from November 2026 is 17,053 compared ticks, 99.6% bit-identical, with no nondeterminism; every divergence traced to a melee hit, a pickup or a client frame stall. Both PCs were AMD (Ryzen 7 5825U and Ryzen 5 3600), so an Intel and AMD pair is untested. That baseline predates the removal of the legacy movement model and the experimental abilities; no capture has been taken since.
 
-The most fragile code for this is wall detection and mantle start: many physics queries feeding threshold tests.
+The analyzer puts the first divergent tick of each episode in one of three classes:
+
+| Class | Signature | Meaning |
+|---|---|---|
+| A: input mismatch | The consumed input differs, or the host ran a substituted or extra tick | Tick or input pipeline, not the simulation |
+| B: nondeterminism | Same pre-tick bits, same input, different post-tick bits | The simulation gave two answers |
+| C: restore gap | The divergence first appears right after a reconcile restore | State missing from the reconcile payload |
+
+`--gate` fails on any B or C. Ten minutes of movement-only LAN play with none of either is also the bar for trying symmetric rollback (`NETWORK_IMPLEMENTATION_OPTIONS.md`).
+
+The most fragile code for this is wall detection and mantle start in `SurfController.DeadlockWalls.cs`. `UpdateDeadlockWall` runs an overlap and up to nine sweeps every airborne tick and sums the hit normals into state, and the wall, ledge and mantle-type decisions are threshold tests, so a last-bit difference in a PhysX result can become a wall jump on one machine and not the other. If a capture shows class B there, try in order:
+
+1. Snap the probe normals and distances to a fixed grid before they enter state.
+2. Add margin to the threshold tests, larger than the grid step.
+3. Replace `Vector3.Angle` in the ledge check with a dot product against a precomputed cosine.
+
+Two things that are safe today and stop being safe if the code changes:
+
+- `groundObject` lives on the character, outside `MoveData`, and is not restored on reconcile. Nothing in the simulation reads it. If a movement rule starts to, it becomes a class C gap.
+- Auto Sync Transforms is off, so world queries see collider poses as of the last sync. That only matters once world geometry moves.
 
 ## Known issues
 
