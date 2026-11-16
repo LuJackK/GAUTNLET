@@ -1,0 +1,3 @@
+- Wall jumps feel like they dont have enough counter bounde, like if you hold a direction against a wall and wall bounce you basically scale the surface. 
+-  Mantle is too generous, the range should be slightly reduced. 
+- 
