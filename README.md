@@ -20,7 +20,7 @@ Everything the next tick depends on lives in `MoveData`. That is the rule that m
 | `Assets/Scripts/Gameplay/Player/Movement/` | The simulation: `SurfCharacter`, `SurfController*`, `MoveData`, `MovementConfig` |
 | `Assets/Scripts/Gameplay/` | Input, combat hitboxes, pickups, presentation |
 | `Assets/Scripts/Multiplayer/Player/` | Prediction, reconcile, spawning, ownership |
-| `Assets/Scripts/Multiplayer/Player/Debug/` | Paired LAN capture recorder (F9 panel) |
+| `Assets/Scripts/Multiplayer/Player/Diagnostics/` | Paired LAN capture recorder (F9 panel) |
 | `Assets/Scripts/Multiplayer/Server/` | The dedicated (server-only) process |
 | `Assets/Scripts/Multiplayer/World/` | World rollback experiment; not wired into live play |
 | `Assets/Scripts/Shared/`, `Assets/Scripts/UI/` | Collision sweeps; menus and HUD |

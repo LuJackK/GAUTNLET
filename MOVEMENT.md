@@ -8,7 +8,10 @@ All in `Assets/Scripts/Gameplay/Player/Movement/`.
 
 | File | Role |
 |---|---|
-| `SurfCharacter.cs` | The component. `SimulationTick` is the entry point: input, parry and melee state machines, crouch, movement, melee hits. Also presentation offsets and offline play |
+| `SurfCharacter.cs` | The component. `SimulationTick` is the entry point: input, parry and melee state, crouch, movement, melee hits. Also startup, respawn and loading a saved state |
+| `SurfCharacter.Melee.cs` | The heavy melee and parry state machines, and the melee hit queries the host resolves |
+| `SurfCharacter.Presentation.cs` | `Update`: applies the simulated state to the transforms, view height and renderer |
+| `SurfCharacter.Standalone.cs` | Stepping the simulation when no network session is running (offline play) |
 | `SurfController.Deadlock.cs` | `ProcessMovement`, the movement tick: timers, dash, jumps, ground and air movement, slides |
 | `SurfController.DeadlockWalls.cs` | Wall detection, wall jump, mantle |
 | `SurfController.Melee.cs` | Movement while heavy melee is active |

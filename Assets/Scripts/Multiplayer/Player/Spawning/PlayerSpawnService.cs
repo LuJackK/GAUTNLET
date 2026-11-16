@@ -109,10 +109,6 @@ namespace GAUNTLET.Networking
             if (!asServer)
                 return;
 
-            LogNetDebug(NetcodeDebugCategory.Spawn,
-                        NetcodeDebugSeverity.Info,
-                        null,
-                        $"Client loaded start scenes on server. connId={conn.ClientId}. Beginning spawn/ownership checks.");
             LogConnectionSnapshot(conn, "OnClientLoadedStartScenes");
             LogAllNetworkedCharacterOwnership("OnClientLoadedStartScenes");
 
@@ -149,11 +145,6 @@ namespace GAUNTLET.Networking
             if (playerObject == null)
             {
                 Debug.LogWarning($"PlayerSpawnService: Could not resolve owned player object for client {conn.ClientId}. Owned objects={conn.Objects.Count}.");
-                LogNetDebug(NetcodeDebugCategory.Spawn,
-                            NetcodeDebugSeverity.Warning,
-                            null,
-                            $"Could not resolve player object for connId={conn.ClientId} after waiting {waited} frames.",
-                            NetcodeDebugSuspectFlags.SpawnOwnershipRace);
                 LogConnectionSnapshot(conn, "ResolveFailed");
                 yield break;
             }
@@ -166,11 +157,6 @@ namespace GAUNTLET.Networking
             {
                 int priorOwner = playerObject.Owner != null && playerObject.Owner.IsValid ? playerObject.Owner.ClientId : -1;
                 Debug.LogWarning($"PlayerSpawnService: FirstObject ownership mismatch for conn={conn.ClientId} (IsHost={conn.IsHost}). objectId={playerObject.ObjectId}, priorOwner={priorOwner}. Reassigning ownership.");
-                LogNetDebug(NetcodeDebugCategory.Ownership,
-                            NetcodeDebugSeverity.Warning,
-                            playerObject.GetComponent<NetworkedCharacter>(),
-                            $"Ownership mismatch repaired for connId={conn.ClientId}. priorOwner={priorOwner}.",
-                            NetcodeDebugSuspectFlags.SpawnOwnershipRace);
                 playerObject.GiveOwnership(conn);
             }
 
@@ -194,10 +180,6 @@ namespace GAUNTLET.Networking
             }
 
             Debug.Log($"PlayerSpawnService: Spawned client {conn.ClientId} at {position}.");
-            LogNetDebug(NetcodeDebugCategory.Spawn,
-                        NetcodeDebugSeverity.Info,
-                        networkedCharacter,
-                        $"Spawn pose finalized for connId={conn.ClientId} at {position}. waitedFrames={waited}.");
             LogConnectionSnapshot(conn, "PostReposition");
             LogAllNetworkedCharacterOwnership($"PostReposition conn={conn.ClientId}");
         }
@@ -446,55 +428,6 @@ namespace GAUNTLET.Networking
                 Debug.Log(
                     $"PlayerSpawnService:   [{phase}] objectId={objectId}, ownerId={ownerId}, ownerMatchesFirstObject={ownerMatchesFirstObject}, firstObjectOwnerId={firstObjectOwnerId}, isServerInit={nc.IsServerInitialized}, isClientInit={nc.IsClientInitialized}, isOwnerLocal={nc.IsOwner}, inputCollectorEnabled={(collector != null && collector.enabled)}, aimingEnabled={(aiming != null && aiming.enabled)}, name={nc.name}");
             }
-        }
-
-        private static void LogNetDebug(NetcodeDebugCategory category,
-                                        NetcodeDebugSeverity severity,
-                                        NetworkedCharacter networkedCharacter,
-                                        string message,
-                                        NetcodeDebugSuspectFlags suspects = NetcodeDebugSuspectFlags.None)
-        {
-            int objectId = -1;
-            int ownerId = -1;
-            int localClientId = -1;
-            bool isServerInitialized = false;
-            bool isClientInitialized = false;
-            bool isOwner = false;
-            bool hasLocalAuthority = false;
-            string moveType = "Unknown";
-
-            if (networkedCharacter != null)
-            {
-                NetworkObject networkObject = networkedCharacter.GetComponent<NetworkObject>();
-                objectId = networkObject != null ? networkObject.ObjectId : -1;
-                ownerId = (networkObject != null && networkObject.Owner != null && networkObject.Owner.IsValid) ? networkObject.Owner.ClientId : -1;
-                localClientId = (networkedCharacter.LocalConnection != null && networkedCharacter.LocalConnection.IsValid) ? networkedCharacter.LocalConnection.ClientId : -1;
-                isServerInitialized = networkedCharacter.IsServerInitialized;
-                isClientInitialized = networkedCharacter.IsClientInitialized;
-                isOwner = networkedCharacter.IsOwner;
-                hasLocalAuthority = networkedCharacter.DebugHasLocalAuthority;
-                moveType = (networkedCharacter.GetComponent<SurfCharacter>() != null && networkedCharacter.GetComponent<SurfCharacter>().moveData != null)
-                    ? networkedCharacter.GetComponent<SurfCharacter>().moveData.moveType.ToString()
-                    : "Unknown";
-            }
-
-            NetcodeDebugEngine.Log(category,
-                                   severity,
-                                   new NetcodeDebugContext
-                                   {
-                                       ObjectId = objectId,
-                                       OwnerId = ownerId,
-                                       LocalClientId = localClientId,
-                                       Tick = -1,
-                                       Frame = -1,
-                                       IsServerInitialized = isServerInitialized,
-                                       IsClientInitialized = isClientInitialized,
-                                       IsOwner = isOwner,
-                                       HasLocalAuthority = hasLocalAuthority,
-                                       MoveType = moveType
-                                   },
-                                   message,
-                                   suspects);
         }
     }
 }

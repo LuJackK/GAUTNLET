@@ -1,13 +1,17 @@
 # Codebase cleanup: draft inventory
 
-Date: 2026-11-13. Status (2026-11-14): phases 1 to 4 are done and committed; 37 play-mode tests and 38 analyzer tests pass. The sections below are the original plan, kept as a record.
+Date: 2026-11-13. Status (2026-11-16): phases 1 to 4 are done, and so is phase 5 apart from the renames. The sections below are the original plan, kept as a record.
 
 Still open:
 
-- **Paired capture.** Phase 4's exit check, one capture through `trace_report.py --gate`, has not been run. The trace schema is now 2 and the wire version 5, so both PCs need a fresh build.
-- **FishNet demos.** Not deleted: `MenuScreen.unity` uses `Assets/FishNet/Demos/Prefabs/NetworkManager.prefab` (which pulls in the demo HUD canvas and its script), and `DefaultPrefabObjects.asset` lists demo prefabs. The NetworkManager prefab has to move out of the demo folder first, in the editor.
-- **`NetcodeDebugEngine`.** Kept; D3 was not answered.
-- **Phase 5** (renames, splitting `SurfCharacter`). Not started.
+- **Paired capture.** Phase 4's exit check, one capture through `trace_report.py --gate`, has not been run. The trace schema is now 2 and the wire version 5, so both PCs need a fresh build. The capture will also cover the ability and dedicated-server work that landed after the cleanup.
+- **Renames (phase 5).** The `Fragsurf` namespace and the `Surf*` class names are unchanged. The new names are not chosen yet.
+
+Done on 2026-11-16:
+
+- **FishNet demos.** `Assets/FishNet/Demos/` is deleted. `Assets/Resources/NetworkManager.prefab` was a variant of the demo NetworkManager; it is now a standalone prefab without the demo HUD canvas (which was disabled). The demo prefabs are out of `DefaultPrefabObjects.asset`. Four of the scenes in `Assets/Scenes/Recovery/` still point at the demo NetworkManager and will show a missing prefab if opened.
+- **`NetcodeDebugEngine` (D3).** Deleted. It was on no scene or prefab and nothing created it, so every call into it returned immediately.
+- **Phase 5 layout.** `Multiplayer/Player/Debug/` is now `Diagnostics/`. `SurfCharacter.cs` is split into partial files (`.Melee.cs`, `.Presentation.cs`, `.Standalone.cs`) with no code changes.
 
 Differences from the plan as written: `MOVEMENT_OVERHAUL.md` went to `docs/legacy/` and `MOVEMENT.md` is new; the replay harness was deleted (D6), so `ReplayHarnessPlayModeTests` is gone and the two tests that used its environment build a plain character; the standalone simulation path in `SurfCharacter` stays because offline play uses it.
 

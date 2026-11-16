@@ -4,7 +4,7 @@ The player simulation, input, combat hitboxes, pickups and presentation. Movemen
 
 ## Layout
 
-- `Player/Movement/`: `SurfCharacter` (component, `SimulationTick`, melee and parry state machines, presentation offsets), `SurfController*` (the movement tick, walls and mantle, melee movement, collision motor), `MoveData` (all per-tick state), `MovementConfig` and `DeadlockMovementConfig` (session rules), `PlayerAiming` (mouse look; owns the look yaw and pitch).
+- `Player/Movement/`: `SurfCharacter` (the component, split by concern: `SurfCharacter.cs` holds `SimulationTick` and state loading, `.Melee.cs` the melee and parry state machines, `.Presentation.cs` `Update` and the view offsets, `.Standalone.cs` offline stepping, `.Abilities.cs` the experimental abilities), `SurfController*` (the movement tick, walls and mantle, melee movement, collision motor), `MoveData` (all per-tick state), `MovementConfig` and `DeadlockMovementConfig` (session rules), `PlayerAiming` (mouse look; owns the look yaw and pitch).
 - `Player/Movement/*.Abilities.cs`, `ExperimentalAbilityConfig.cs`: the experimental abilities (rocket, slam, charge punch, jetpack). See `MOVEMENT.md`, "Experimental abilities".
 - `Player/Input/`: `InputFrame` is the tick input: button bits, press edges, quantized look angles, stick bytes. `LocalInputCollector` samples Unity input in `Update` and emits one frame per tick.
 - `Combat/`: `Hitbox` and `Hurtbox`. Their shapes come from `MovementConfig.heavyMeleeHitbox` and `playerHurtbox`, pushed in by `SurfCharacter` at startup.
@@ -42,7 +42,7 @@ Cinemachine was removed in November 2026 and is not a project dependency. The ol
 - Feel and tuning: the prefab's Movement Config, then `SurfController.Deadlock.cs`.
 - Camera framing, wall handling or look feel: `PlayerCamera`, then `PlayerAiming`.
 - Experimental abilities: `ExperimentalAbilityConfig`, then `SurfCharacter.Abilities.cs` and `SurfController.Abilities.cs`. `AbilityVisuals` is their placeholder presentation.
-- Melee and parry: `SurfCharacter.UpdateMeleeState`, `UpdateParryState`, `ProcessHitboxes`, and `SurfController.Melee.cs`.
+- Melee and parry: `SurfCharacter.Melee.cs` (`UpdateMeleeState`, `UpdateParryState`, `ProcessHitboxes`) and `SurfController.Melee.cs`.
 - Input bugs: `LocalInputCollector`, then `SurfCharacter.ApplyInputToState`.
 - Animation and effects: `CharacterRenderer`, `PlayerVFXController`.
 

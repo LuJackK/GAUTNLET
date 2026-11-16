@@ -15,7 +15,7 @@ The model today is server authority with owner prediction. The server is either 
 - `Player/NetworkedCharacterCameraOwnershipGuard.cs`: only the local player's camera and audio listener are active. `PlayerCamera` does nothing while its `Camera` is disabled.
 - `Player/Spawning/`: `PlayerSpawnService` (auto-created, persistent) and `SpawnPoint`. A scene with spawn points is a map; that is all a scene needs to be playable.
 - `Server/`: `DedicatedServer` starts the server with no local client when the process is launched with `-server` (or is a Unity Dedicated Server build), loads the map as a global scene, caps the frame rate and logs joins. `DedicatedServerOptions` reads `-port`, `-map`, `-maxplayers`. Built by `Assets/Editor/DedicatedServerBuild.cs`. Usage is in the README.
-- `Player/Debug/`: the paired capture tool. `SessionCaptureCoordinator` (F9 panel, pairing, bundle transfer), `NetcodeTraceRecorder`, `TraceMovementState`, `TraceBuildStamp`. `NetcodeDebugEngine` is an older log and scenario helper, kept for now.
+- `Player/Diagnostics/`: the paired capture tool. `SessionCaptureCoordinator` (F9 panel, pairing, bundle transfer), `NetcodeTraceRecorder`, `TraceMovementState`, `TraceBuildStamp`.
 - `World/`: world rollback experiment (`WorldSnapshot`, `WorldRollbackHistory`, `WorldCombatResolver`) and `WorldMovementSerializer`. None of it is wired into live play; tests exercise it. The serializer's field list is what tests compare `MoveData` and the trace state against. See `WORLD_ROLLBACK_IMPLEMENTATION.md`.
 
 ## Flow
