@@ -17,7 +17,7 @@ Everything the next tick depends on lives in `MoveData`. That is the rule that m
 
 | Path | What |
 |---|---|
-| `Assets/Scripts/Gameplay/Player/Movement/` | The simulation: `SurfCharacter`, `SurfController*`, `MoveData`, `MovementConfig` |
+| `Assets/Scripts/Gameplay/Player/Movement/` | The simulation: `SurfCharacter*` and `SurfController*` (partial classes split by concern), `MoveData`, `MovementConfig` |
 | `Assets/Scripts/Gameplay/` | Input, combat hitboxes, pickups, presentation |
 | `Assets/Scripts/Multiplayer/Player/` | Prediction, reconcile, spawning, ownership |
 | `Assets/Scripts/Multiplayer/Player/Diagnostics/` | Paired LAN capture recorder (F9 panel) |
@@ -28,7 +28,7 @@ Everything the next tick depends on lives in `MoveData`. That is the rule that m
 | `Assets/Resources/NetworkManager.prefab` | The session's configuration: transport, player prefab, spawnable prefabs, player materials, music |
 | `Assets/Prefabs/Player/Player.prefab` | The player. Movement tuning lives on it |
 | `Assets/Prefabs/` | `Effects/`, `Pickups/`, `Environment/`; `Unused/` holds prefabs nothing references |
-| `Assets/Scenes/` | `MenuScreen`; `Maps/` (playable); `Dev/` (gym and test scenes); `Recovery/` (old editor recovery scenes) |
+| `Assets/Scenes/` | `MenuScreen`; `Maps/` (playable); `Dev/` (gym and test scenes); `Recovery/` (old editor recovery scenes; four of them reference the deleted FishNet demo NetworkManager and open with a missing prefab) |
 | `Assets/Art/`, `Assets/Audio/` | Models, materials, textures, shaders, animations; music and sound effects |
 | `Tools/NetcodeDiagnostics/` | `trace_report.py`, the capture analyzer |
 | `Research/DeadlockMovement/` | Where the movement baseline comes from |
@@ -47,7 +47,6 @@ Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the
 - `MOVEMENT.md`: the movement system, how to tune it, and how to add state safely.
 - `MOVEMENT_DETERMINISM_PLAN.md` and `MOVEMENT_DETERMINISM_PHASE1_RUNBOOK.md`: the host-advantage investigation and how to take a paired capture.
 - `NETWORK_IMPLEMENTATION_OPTIONS.md` and `WORLD_ROLLBACK_IMPLEMENTATION.md`: the open netcode architecture question.
-- `CLEANUP_PLAN.md`: the November 2026 cleanup and what is left of it.
 - `docs/LAN_NETCODE_DIAGNOSTICS_PLAN.md`: the plan behind the paired capture tool.
 - Superseded plans and audits are no longer in the working tree. They are in git history under `docs/legacy/` and do not describe the current code.
 

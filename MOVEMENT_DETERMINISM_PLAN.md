@@ -12,7 +12,7 @@ Three paired sessions on two PCs (AMD Ryzen 7 5825U and Ryzen 5 3600), both host
 
 So the simulation is deterministic across these two machines, and the remaining host advantage is in the pipeline: the 11-tick correction delay, the stall handling, and host-only melee and pickups. Those are the next things to fix.
 
-After these captures the legacy movement model and 17 dead state fields were removed (`CLEANUP_PLAN.md`); one fresh paired capture should confirm the result still holds. The suspect list and the `StateDivergenceEvaluator` note below predate that cleanup: the evaluator and the replay harness mentioned in step 4 no longer exist.
+After these captures the legacy movement model and 17 dead state fields were removed in the November 2026 cleanup; one fresh paired capture should confirm the result still holds. The suspect list and the `StateDivergenceEvaluator` note below predate that cleanup: the evaluator and the replay harness mentioned in step 4 no longer exist.
 
 ## Why this first
 
