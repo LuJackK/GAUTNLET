@@ -68,7 +68,7 @@ namespace Fragsurf.Combat {
             return null;
         }
 
-        private static Hurtbox ResolveHurtbox(Collider hit) {
+        internal static Hurtbox ResolveHurtbox(Collider hit) {
             if (hit == null)
                 return null;
 

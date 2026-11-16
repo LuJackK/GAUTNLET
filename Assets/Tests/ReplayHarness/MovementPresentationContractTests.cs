@@ -10,7 +10,7 @@ using UnityEditor.Animations;
 namespace Fragsurf.ReplayHarness {
     public class MovementPresentationContractTests {
 #if UNITY_EDITOR
-        private const string PlayerPath = "Assets/Prefabs/Player 1.prefab";
+        private const string PlayerPath = "Assets/Prefabs/Player/Player.prefab";
 
         [Test]
         public void PlayerPrefab_AllMovementAnimationBindingsExistWithCorrectTypes() {

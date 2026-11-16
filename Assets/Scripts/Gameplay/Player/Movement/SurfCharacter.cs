@@ -12,7 +12,7 @@ namespace Fragsurf.Movement {
     /// Easily add a surfable character to the scene
     /// </summary>
     [AddComponentMenu ("Fragsurf/Surf Character")]
-    public class SurfCharacter : MonoBehaviour, ISurfControllable {
+    public partial class SurfCharacter : MonoBehaviour, ISurfControllable {
 
         public enum ColliderType {
             Capsule,
@@ -126,7 +126,6 @@ namespace Fragsurf.Movement {
         }
 
         private PlayerAiming _playerAiming;
-        private float _defaultTurnSpeed;
         private bool _runtimeInitialized;
 
         private void Start () {
@@ -175,17 +174,10 @@ namespace Fragsurf.Movement {
 
             prevPosition = transform.position;
 
-            // Cache PlayerAiming and default turn speed
-            // First check view transform, then self, then children
+            // Cache PlayerAiming: first check view transform, then self, then children
             if (viewTransform) _playerAiming = viewTransform.GetComponent<PlayerAiming>();
             if (_playerAiming == null) _playerAiming = GetComponent<PlayerAiming>();
             if (_playerAiming == null) _playerAiming = GetComponentInChildren<PlayerAiming>();
-            
-            if (_playerAiming != null) {
-                _defaultTurnSpeed = _playerAiming.maxTurnSpeed;
-            } else {
-                Debug.LogError("SurfCharacter: Could not find PlayerAiming script! Melee turn clamping will not work.");
-            }
 
             Collider rootCollider = gameObject.GetComponent<Collider> ();
             if (rootCollider != null)
@@ -393,12 +385,17 @@ namespace Fragsurf.Movement {
             ApplyInputToState(ref state, input);
             UpdateParryState(ref state);
             UpdateMeleeState(ref state, deltaTime);
+            UpdateRocket(ref state, deltaTime, allowGameplaySideEffects);
             
             if (allowCrouch)
                 _controller.Crouch (this, movementConfig, deltaTime);
 
+            bool slamDiving = IsSlamDiving(state);
             _controller.ProcessMovement (this, movementConfig, deltaTime);
             state.renderCrouchLerp = state.crouchLerp;
+            // The movement tick ends a dive only by landing it.
+            if (slamDiving && !IsSlamDiving(state))
+                ResolveSlamImpact(state, allowGameplaySideEffects);
 
             ProcessHitboxes(ref state, allowGameplaySideEffects);
             SyncMeleeRuntimeState(state);
@@ -572,9 +569,6 @@ namespace Fragsurf.Movement {
         }
 
         private void SyncMeleeRuntimeState(MoveData state) {
-            bool shouldClampTurn = movementConfig != null && state != null && state.moveType == MoveType.HeavyMelee;
-            SetTurnClamp(shouldClampTurn ? movementConfig.heavyMeleeTurnClamp : _defaultTurnSpeed);
-
             if (meleeHitbox == null) {
                 return;
             }
@@ -587,8 +581,10 @@ namespace Fragsurf.Movement {
         }
 
         private static bool ShouldEnableMeleeHitbox(MoveData state) {
+            // A slam hits with its shockwave on landing, not with the punch's hitbox.
             return state != null &&
                    state.moveType == MoveType.HeavyMelee &&
+                   state.meleeKind == MoveData.MeleeKind.Heavy &&
                    state.meleeState == MoveData.MeleeState.Lunging &&
                    !state.hasHitTarget;
         }
@@ -700,6 +696,7 @@ namespace Fragsurf.Movement {
                 if (characterRenderer != null) {
                     characterRenderer.ApplyState(_moveData, presentationPrevState, isNewTick);
                 }
+                UpdateAbilityVisuals();
                 if (isNewTick) {
                     _lastRenderedTick = _moveData.frame;
                     _lastPresentedState = _moveData.Clone();
@@ -713,6 +710,7 @@ namespace Fragsurf.Movement {
                 if (characterRenderer != null) {
                     characterRenderer.ApplyState(_moveData, presentationPrevState, isNewTick);
                 }
+                UpdateAbilityVisuals();
                 if (isNewTick) {
                     _lastRenderedTick = _moveData.frame;
                     _lastPresentedState = _moveData.Clone();
@@ -929,8 +927,12 @@ namespace Fragsurf.Movement {
             if (state.moveType == MoveType.HeavyMelee)
                 ClearSlideStateForActiveMelee(ref state);
 
+            SlamConfig slam = movementConfig.experimental.slam;
+            bool isSlam = state.meleeKind == MoveData.MeleeKind.Slam;
             if (state.moveType == MoveType.Walk) {
-                if (state.wishMelee && state.meleeCooldownTimer <= 0f) {
+                if (slam.enabled && state.lastInput.HasButton(InputFrame.BTN_SLAM) && state.meleeCooldownTimer <= 0f) {
+                    BeginSlamCharge(ref state);
+                } else if (state.wishMelee && state.meleeCooldownTimer <= 0f) {
                     // Track how long the melee button has been held
                     state.meleeHoldTimer += deltaTime;
                     
@@ -947,32 +949,38 @@ namespace Fragsurf.Movement {
                 state.meleeTimer += deltaTime;
                 
                 if (state.meleeState == MoveData.MeleeState.Charging) {
-                    if (previousMeleeTimer < movementConfig.heavyMeleeMinCharge &&
-                        state.meleeTimer >= movementConfig.heavyMeleeMinCharge) {
+                    float minCharge = isSlam ? slam.minCharge : movementConfig.heavyMeleeMinCharge;
+                    float chargeTime = isSlam ? slam.chargeTime : movementConfig.heavyMeleeChargeTime;
+                    if (previousMeleeTimer < minCharge && state.meleeTimer >= minCharge) {
                         state.meleeMinChargeReachedThisFrame = true;
                     }
 
-                    bool releasedEarly = !state.wishMelee;
-                    bool reachedFullCharge = state.meleeTimer >= movementConfig.heavyMeleeChargeTime;
-                    bool reachedMinCharge = state.meleeTimer >= movementConfig.heavyMeleeMinCharge;
+                    bool releasedEarly = isSlam ? !state.lastInput.HasButton(InputFrame.BTN_SLAM) : !state.wishMelee;
+                    bool reachedFullCharge = state.meleeTimer >= chargeTime;
+                    bool reachedMinCharge = state.meleeTimer >= minCharge;
 
                     if (reachedFullCharge || (releasedEarly && reachedMinCharge)) {
-                        BeginMeleeLunge(ref state);
-                    } else if (releasedEarly) {
+                        if (isSlam) BeginSlamDive(ref state);
+                        else BeginMeleeLunge(ref state);
+                    } else if (releasedEarly && !isSlam) {
+                        // A slam released early still dives once its shortest wind-up has passed.
                         CancelMelee(ref state, false);
                     }
                 }
                 else if (state.meleeState == MoveData.MeleeState.Lunging) {
-                    if (state.meleeTimer >= movementConfig.heavyMeleeLungeDuration || state.hasHitTarget) {
+                    float lungeDuration = state.meleeLungeDuration > 0f
+                        ? state.meleeLungeDuration : movementConfig.heavyMeleeLungeDuration;
+                    if (state.meleeTimer >= lungeDuration || state.hasHitTarget) {
                         Debug.Log($"[SurfCharacter] Lunge Ending. Timer: {state.meleeTimer}, Hit: {state.hasHitTarget}");
                         EnterMeleeRecovery(ref state);
                     }
-                    else if (state.slideRequested) {
+                    else if (state.slideRequested && !isSlam) {
                         CancelMelee(ref state, true);
                     }
                 }
                 else if (state.meleeState == MoveData.MeleeState.Recovery) {
-                    if (state.meleeTimer >= movementConfig.heavyMeleeRecoveryDuration) {
+                    float recoveryDuration = isSlam ? slam.recoveryDuration : movementConfig.heavyMeleeRecoveryDuration;
+                    if (state.meleeTimer >= recoveryDuration) {
                         FinishMeleeRecovery(ref state);
                     }
                 }
@@ -981,21 +989,31 @@ namespace Fragsurf.Movement {
 
         private void BeginMeleeCharge(ref MoveData state) {
             state.moveType = MoveType.HeavyMelee;
+            state.meleeKind = MoveData.MeleeKind.Heavy;
             state.meleeState = MoveData.MeleeState.Charging;
             // The initial hold already counts toward charge; do not charge twice.
             state.meleeTimer = state.meleeHoldTimer;
             state.meleeHoldTimer = 0f;
             ClearSlideStateForActiveMelee(ref state);
-            state.velocity.x *= movementConfig.meleeChargeMomentumRetention;
-            state.velocity.z *= movementConfig.meleeChargeMomentumRetention;
 
             if (state.meleeTimer >= movementConfig.heavyMeleeMinCharge)
                 state.meleeMinChargeReachedThisFrame = true;
         }
 
         private void BeginMeleeLunge(ref MoveData state) {
+            // With the charge punch on, the lunge travels further the longer it was charged.
+            float lungeSpeed = movementConfig.heavyMeleeBaseSpeed * movementConfig.heavyMeleeSpeedMultiplier;
+            float lungeDuration = movementConfig.heavyMeleeLungeDuration;
+            ChargePunchConfig chargePunch = movementConfig.experimental.chargePunch;
+            if (chargePunch.enabled) {
+                float charge = Mathf.InverseLerp(movementConfig.heavyMeleeMinCharge, movementConfig.heavyMeleeChargeTime, state.meleeTimer);
+                chargePunch.Resolve(charge, ref lungeSpeed, ref lungeDuration);
+            }
+
             state.moveType = MoveType.HeavyMelee;
+            state.meleeKind = MoveData.MeleeKind.Heavy;
             state.meleeState = MoveData.MeleeState.Lunging;
+            state.meleeLungeDuration = lungeDuration;
             state.meleeTimer = 0f;
             state.hasHitTarget = false;
             state.meleeHitResolved = false;
@@ -1009,7 +1027,7 @@ namespace Fragsurf.Movement {
                 lungeDir.Normalize();
             }
 
-            state.velocity = lungeDir * movementConfig.heavyMeleeBaseSpeed * movementConfig.heavyMeleeSpeedMultiplier;
+            state.velocity = lungeDir * lungeSpeed;
 
             if (_combatDebugLogging) {
                 Debug.Log($"[SurfCharacter] Melee lunge started. frame={state.frame}, origin={state.origin}, lungeDir={lungeDir}, velocity={state.velocity}, hitboxRadius={movementConfig.heavyMeleeHitbox.radius}, hitboxOffset={movementConfig.heavyMeleeHitbox.offset}, targetMask={enemyLayerMask.value}", this);
@@ -1025,6 +1043,7 @@ namespace Fragsurf.Movement {
         private void CancelMelee(ref MoveData state, bool applyCooldown) {
             state.moveType = MoveType.Walk;
             state.meleeState = MoveData.MeleeState.None;
+            state.meleeKind = MoveData.MeleeKind.Heavy;
             state.meleeTimer = 0f;
             state.meleeHoldTimer = 0f;
 
@@ -1036,9 +1055,11 @@ namespace Fragsurf.Movement {
         private void FinishMeleeRecovery(ref MoveData state) {
             state.moveType = MoveType.Walk;
             state.meleeState = MoveData.MeleeState.None;
+            state.meleeCooldownTimer = state.meleeKind == MoveData.MeleeKind.Slam
+                ? movementConfig.experimental.slam.cooldown : movementConfig.heavyMeleeCooldown;
+            state.meleeKind = MoveData.MeleeKind.Heavy;
             state.meleeTimer = 0f;
             state.meleeHoldTimer = 0f;
-            state.meleeCooldownTimer = movementConfig.heavyMeleeCooldown;
         }
 
         private void ClearSlideStateForActiveMelee(ref MoveData state) {
@@ -1081,12 +1102,6 @@ namespace Fragsurf.Movement {
                 return;
 
             _moveData.gotParriedThisFrame = true;
-        }
-
-        private void SetTurnClamp(float val) {
-            if (_playerAiming != null) {
-                _playerAiming.maxTurnSpeed = val;
-            }
         }
 
         private Quaternion _smoothedSlideRotation = Quaternion.identity;

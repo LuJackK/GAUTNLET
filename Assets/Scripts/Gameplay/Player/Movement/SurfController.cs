@@ -37,10 +37,21 @@ namespace Fragsurf.Movement {
             surfer.groundObject = null;
             s.grounded = false;
             s.surfaceFriction = 1f;
-            if ((s.jumping || !wasGrounded || s.meleeState == MoveData.MeleeState.Lunging) && s.velocity.y > 0.01f) return Vector3.up;
+            bool rising = s.velocity.y > 0.01f;
+            if (rising && s.meleeState == MoveData.MeleeState.Lunging) return Vector3.up;
             float distance = config.useGroundSnapping && wasGrounded ? config.groundSnapDistance : 0.035f;
             Trace trace = Tracer.TraceCollider(surfer.collider, s.origin, s.origin + Vector3.down * distance, SurfPhysics.groundLayerMask);
+            // A bounce surface under the feet never grounds: it launches, unless already leaving it.
+            BounceSurface bounce = BounceAt(s, trace.hitCollider, trace.planeNormal);
+            if (bounce != null) {
+                if (Vector3.Dot(s.velocity, trace.planeNormal) <= 0.05f) Bounce(surfer, bounce, trace.planeNormal);
+                return Vector3.up;
+            }
             if (trace.hitCollider == null || Vector3.Angle(Vector3.up, trace.planeNormal) > config.slopeLimit)
+                return Vector3.up;
+            // Rising in the air stays airborne only while moving away from the surface. A jump the
+            // motor has clipped onto a walkable slope moves along it, and lands.
+            if (rising && (s.jumping || !wasGrounded) && Vector3.Dot(s.velocity, trace.planeNormal) > 0.05f)
                 return Vector3.up;
             s.grounded = true;
             s.jumping = false;
@@ -63,7 +74,8 @@ namespace Fragsurf.Movement {
                 if (distance < 0.000001f) break;
                 Trace trace = Tracer.TraceCollider(surfer.collider, s.origin, s.origin + displacement, SurfPhysics.groundLayerMask);
                 if (trace.hitCollider == null) { s.origin += displacement; break; }
-                if (s.grounded && s.useStepOffset && s.stepOffset > 0f &&
+                BounceSurface bounce = BounceAt(s, trace.hitCollider, trace.planeNormal);
+                if (bounce == null && s.grounded && s.useStepOffset && s.stepOffset > 0f &&
                     Vector3.Angle(Vector3.up, trace.planeNormal) > config.slopeLimit &&
                     TryStep(surfer, config, displacement)) break;
                 float travelled = Mathf.Clamp(trace.distance - 0.002f, 0f, distance);
@@ -71,7 +83,39 @@ namespace Fragsurf.Movement {
                 remaining *= 1f - travelled / distance;
                 float into = Vector3.Dot(s.velocity, trace.planeNormal);
                 if (into >= -0.00001f) break;
-                s.velocity -= trace.planeNormal * into;
+                if (bounce != null) Bounce(surfer, bounce, trace.planeNormal);
+                else s.velocity -= trace.planeNormal * into;
+            }
+        }
+
+        // The bounce surface for a hit, or null: the collider's object has a BounceSurface and the
+        // face that was hit is one of its bouncing faces. A mantle path is never bounced.
+        private static BounceSurface BounceAt(MoveData s, Collider hit, Vector3 normal) {
+            if (hit == null || s.mantling || !hit.TryGetComponent(out BounceSurface surface)) return null;
+            return surface.Bounces(normal) ? surface : null;
+        }
+
+        // Replaces the speed into the surface with the launch speed away from it; motion along the
+        // surface is kept. Ends a dash or slide, as the launch would otherwise be overwritten by them.
+        private static void Bounce(ISurfControllable surfer, BounceSurface surface, Vector3 normal) {
+            MoveData s = surfer.moveData;
+            float into = Vector3.Dot(s.velocity, normal);
+            s.velocity += normal * (surface.LaunchSpeed(Mathf.Max(0f, -into)) - into);
+            LeaveSlide(s);
+            s.isDashing = s.airDashing = false;
+            s.dashTimer = 0f;
+            s.coyoteTimer = 0f;
+            // Restart the air-jump delay, so a jump pressed on the bounce tick does not replace the launch.
+            s.jumpTimer = 0f;
+            if (surface.refreshAirMoves) {
+                s.canAirDash = true;
+                s.jumpCount = 0;
+                s.jetpackTimer = 0f;
+                s.jetpackUsed = false;
+            }
+            if (s.velocity.y > 0.01f) {
+                s.grounded = false;
+                surfer.groundObject = null;
             }
         }
 

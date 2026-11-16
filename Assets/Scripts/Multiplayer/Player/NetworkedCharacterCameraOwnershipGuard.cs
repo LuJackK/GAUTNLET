@@ -15,8 +15,6 @@ namespace Fragsurf.Movement {
         public void ApplyOwnershipState() {
             bool shouldEnable = _owner.DebugHasLocalAuthority;
 
-            ApplyVirtualCameraState(shouldEnable);
-
             SurfCharacter character = _owner.Character;
             if (character == null || character.viewTransform == null)
                 return;
@@ -35,9 +33,6 @@ namespace Fragsurf.Movement {
         public void LateUpdate() {
             if (_owner.EnforceCameraOwnershipInvariant)
                 EnsureCameraOwnershipInvariant();
-
-            if (_owner.EnforceVirtualCameraOwnershipInvariant)
-                EnsureVirtualCameraOwnershipInvariant();
         }
 
         private void EnsureCameraOwnershipInvariant() {
@@ -59,29 +54,6 @@ namespace Fragsurf.Movement {
 
             if (listener != null)
                 listener.enabled = shouldEnable;
-        }
-
-        private void EnsureVirtualCameraOwnershipInvariant() {
-            if (!_owner.HasResolvedLocalConnection)
-                return;
-
-            ApplyVirtualCameraState(_owner.DebugHasLocalAuthority);
-        }
-
-        private void ApplyVirtualCameraState(bool shouldEnable) {
-            PlayerAiming playerAiming = _owner.PlayerAiming;
-            if (playerAiming == null || playerAiming.freeLookCamera == null)
-                return;
-
-            var vcam = playerAiming.freeLookCamera;
-            if (!vcam.transform.IsChildOf(_owner.transform))
-                return;
-
-            if (vcam.gameObject.activeSelf != shouldEnable)
-                vcam.gameObject.SetActive(shouldEnable);
-
-            if (vcam.enabled != shouldEnable)
-                vcam.enabled = shouldEnable;
         }
     }
 }

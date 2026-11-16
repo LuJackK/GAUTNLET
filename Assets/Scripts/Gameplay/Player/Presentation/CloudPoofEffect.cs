@@ -11,13 +11,10 @@ namespace Fragsurf.Movement {
         [SerializeField] private AnimationCurve alphaCurve = AnimationCurve.EaseInOut(0f, 1f, 1f, 0f);
         [SerializeField] private bool randomizeYaw = true;
 
+        // The poof's materials (DotNoise_v, vertexColors) are authored as transparent URP Lit.
+        // Alpha is driven through a property block on the shared material, so no instances are made.
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
-        private static readonly int SurfaceId = Shader.PropertyToID("_Surface");
-        private static readonly int ModeId = Shader.PropertyToID("_Mode");
-        private static readonly int SrcBlendId = Shader.PropertyToID("_SrcBlend");
-        private static readonly int DstBlendId = Shader.PropertyToID("_DstBlend");
-        private static readonly int ZWriteId = Shader.PropertyToID("_ZWrite");
 
         private MaterialPropertyBlock _propertyBlock;
         private Renderer[] _renderers;
@@ -73,8 +70,7 @@ namespace Fragsurf.Movement {
 
             for (int i = 0; i < _renderers.Length; i++) {
                 Renderer renderer = _renderers[i];
-                Material material = renderer != null && renderer.material != null ? renderer.material : null;
-                ConfigureTransparentMaterial(material);
+                Material material = renderer != null ? renderer.sharedMaterial : null;
                 _baseColors[i] = material != null ? GetMaterialColor(material) : Color.white;
             }
         }
@@ -109,30 +105,6 @@ namespace Fragsurf.Movement {
                 return material.GetColor(ColorId);
 
             return Color.white;
-        }
-
-        private static void ConfigureTransparentMaterial(Material material) {
-            if (material == null)
-                return;
-
-            if (material.HasProperty(SurfaceId))
-                material.SetFloat(SurfaceId, 1f);
-
-            if (material.HasProperty(ModeId))
-                material.SetFloat(ModeId, 3f);
-
-            if (material.HasProperty(SrcBlendId))
-                material.SetFloat(SrcBlendId, (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-
-            if (material.HasProperty(DstBlendId))
-                material.SetFloat(DstBlendId, (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-
-            if (material.HasProperty(ZWriteId))
-                material.SetFloat(ZWriteId, 0f);
-
-            material.EnableKeyword("_ALPHABLEND_ON");
-            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
         }
     }
 }

@@ -2,17 +2,19 @@
 
 FishNet-backed player flow: spawning, ownership, prediction and reconcile, and the capture tooling. The simulation itself is in `Gameplay/Player/Movement/`; this folder synchronizes it.
 
-The model today is host authority with owner prediction. Whether to replace it is an open question (`NETWORK_IMPLEMENTATION_OPTIONS.md`).
+The model today is server authority with owner prediction. The server is either a player host (server plus its own client, started from the menu) or a dedicated server-only process (`Server/`); "host" below means whichever one it is. Whether to replace the model is an open question (`NETWORK_IMPLEMENTATION_OPTIONS.md`).
 
 ## Layout
 
+- `GameSession.cs`: where a session starts. `EnsureNetworkManager()` instantiates `Assets/Resources/NetworkManager.prefab` if no NetworkManager exists; the menu, the dedicated server and direct play all use it, so no scene holds a NetworkManager. The prefab carries the transport, the PlayerSpawner (player prefab), the spawnable prefabs, `PlayerMaterialManager` and `SceneMusicPlayer`. It is a variant of FishNet's demo NetworkManager prefab, so `Assets/FishNet/Demos/Prefabs/` must stay. Direct play: when a scene with `SpawnPoint`s is loaded and no NetworkManager exists, `GameSession` starts a local host on it.
 - `Player/NetworkedCharacter.cs`: the `NetworkBehaviour`. Tick subscription, the `[Replicate]` and `[Reconcile]` calls, health, respawn, parry outcomes.
 - `Player/NetworkedCharacterPredictionData.cs`: the replicate (input) and reconcile (state) payloads.
 - `Player/NetworkedCharacterPredictionReconcileService.cs`: resolves the input for a tick, runs it, builds the host's reconcile data, applies it on clients, and interpolates remote players.
 - `Player/RollbackManager.cs`, `RollbackStateHistory.cs`: predicted `MoveData` per tick (256-tick ring) and baseline restore.
 - `Player/NetworkedCharacterOwnershipGateController.cs`: holds local input and aiming off until ownership and the spawn pose are settled.
-- `Player/NetworkedCharacterCameraOwnershipGuard.cs`: only the local player's camera and audio listener are active.
-- `Player/Spawning/`: `PlayerSpawnService` (auto-created, persistent) and `SpawnPoint`.
+- `Player/NetworkedCharacterCameraOwnershipGuard.cs`: only the local player's camera and audio listener are active. `PlayerCamera` does nothing while its `Camera` is disabled.
+- `Player/Spawning/`: `PlayerSpawnService` (auto-created, persistent) and `SpawnPoint`. A scene with spawn points is a map; that is all a scene needs to be playable.
+- `Server/`: `DedicatedServer` starts the server with no local client when the process is launched with `-server` (or is a Unity Dedicated Server build), loads the map as a global scene, caps the frame rate and logs joins. `DedicatedServerOptions` reads `-port`, `-map`, `-maxplayers`. Built by `Assets/Editor/DedicatedServerBuild.cs`. Usage is in the README.
 - `Player/Debug/`: the paired capture tool. `SessionCaptureCoordinator` (F9 panel, pairing, bundle transfer), `NetcodeTraceRecorder`, `TraceMovementState`, `TraceBuildStamp`. `NetcodeDebugEngine` is an older log and scenario helper, kept for now.
 - `World/`: world rollback experiment (`WorldSnapshot`, `WorldRollbackHistory`, `WorldCombatResolver`) and `WorldMovementSerializer`. None of it is wired into live play; tests exercise it. The serializer's field list is what tests compare `MoveData` and the trace state against. See `WORLD_ROLLBACK_IMPLEMENTATION.md`.
 
@@ -40,12 +42,14 @@ From the November 2026 captures (`MOVEMENT_DETERMINISM_PLAN.md`):
 
 - A correction reaches the joinee about 11 ticks after the divergence.
 - When the joinee's frame stalls, the host substitutes inputs and can run the joinee's ticks twice.
-- Melee hits and pickups are host-only, so each one costs the joinee a correction.
+- Melee hits and pickups are host-only, so each one costs the joinee a correction. The same holds for what the experimental blasts (rocket, slam) do to other players: damage and knockback are applied on the host and reach the victim as a correction.
 
 ## Where to start
 
 - Prediction or reconcile bugs: `NetworkedCharacterPredictionReconcileService`, then the payloads, then take a capture.
+- No player appears, or two NetworkManagers: `GameSession`.
 - Spawn, respawn or ownership races: `PlayerSpawnService`, `NetworkedCharacterOwnershipGateController`.
 - Remote player facing: `ApplySpectatorPresentationYawFromCurrentState` in `NetworkedCharacter`.
 - Camera or input leaking onto remote players: `NetworkedCharacterCameraOwnershipGuard`.
+- Dedicated server start-up, arguments or exit codes: `Server/DedicatedServer.cs`.
 - Taking a capture: `MOVEMENT_DETERMINISM_PHASE1_RUNBOOK.md`.

@@ -90,5 +90,5 @@ Determinism removes the joinee's rollbacks during plain movement. It does not ch
 
 ## Related documents
 
-- `docs/legacy/LAN_NETCODE_DIAGNOSTICS_PLAN.md`: the capture tool this plan relies on; step 4's offline gate is its replay lane C.
+- `docs/LAN_NETCODE_DIAGNOSTICS_PLAN.md`: the capture tool this plan relies on; step 4's offline gate is its replay lane C.
 - `NETWORK_IMPLEMENTATION_OPTIONS.md`: the architecture options this evidence feeds.

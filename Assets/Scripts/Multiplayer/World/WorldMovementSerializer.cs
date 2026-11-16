@@ -7,7 +7,7 @@ namespace GAUNTLET.Rollback {
     // Explicit wire contract. The manifest test rejects newly added MoveData
     // fields until they are included here or deliberately classified as bindings.
     public static class WorldMovementSerializer {
-        public const ushort Version = 5;
+        public const ushort Version = 6;
         public static readonly string[] Fields = {
             "frame",
             "lastInput",
@@ -90,6 +90,16 @@ namespace GAUNTLET.Rollback {
             "parryTimer",
             "parryCooldownTimer",
             "lastConsumedParryPressFrame",
+            "meleeKind",
+            "meleeLungeDuration",
+            "slamVelocity",
+            "jetpackTimer",
+            "jetpackUsed",
+            "rocketActive",
+            "rocketPosition",
+            "rocketVelocity",
+            "rocketTimer",
+            "rocketCooldownTimer",
             "dashStartedThisFrame",
             "doubleJumpedThisFrame",
             "meleeHitThisFrame",
@@ -186,6 +196,16 @@ namespace GAUNTLET.Rollback {
             writer.Write(value.parryTimer);
             writer.Write(value.parryCooldownTimer);
             writer.Write(value.lastConsumedParryPressFrame);
+            writer.Write((int)value.meleeKind);
+            writer.Write(value.meleeLungeDuration);
+            writer.Write(value.slamVelocity);
+            writer.Write(value.jetpackTimer);
+            writer.Write(value.jetpackUsed);
+            writer.Write(value.rocketActive);
+            writer.Write(value.rocketPosition);
+            writer.Write(value.rocketVelocity);
+            writer.Write(value.rocketTimer);
+            writer.Write(value.rocketCooldownTimer);
             writer.Write(value.dashStartedThisFrame);
             writer.Write(value.doubleJumpedThisFrame);
             writer.Write(value.meleeHitThisFrame);
@@ -283,6 +303,16 @@ namespace GAUNTLET.Rollback {
                 parryTimer = reader.Read<float>(),
                 parryCooldownTimer = reader.Read<float>(),
                 lastConsumedParryPressFrame = reader.Read<int>(),
+                meleeKind = (MoveData.MeleeKind)reader.Read<int>(),
+                meleeLungeDuration = reader.Read<float>(),
+                slamVelocity = reader.Read<Vector3>(),
+                jetpackTimer = reader.Read<float>(),
+                jetpackUsed = reader.Read<bool>(),
+                rocketActive = reader.Read<bool>(),
+                rocketPosition = reader.Read<Vector3>(),
+                rocketVelocity = reader.Read<Vector3>(),
+                rocketTimer = reader.Read<float>(),
+                rocketCooldownTimer = reader.Read<float>(),
                 dashStartedThisFrame = reader.Read<bool>(),
                 doubleJumpedThisFrame = reader.Read<bool>(),
                 meleeHitThisFrame = reader.Read<bool>(),

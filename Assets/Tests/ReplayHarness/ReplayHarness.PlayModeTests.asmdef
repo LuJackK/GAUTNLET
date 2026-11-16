@@ -3,7 +3,8 @@
     "includePlatforms": [],
     "references": [
         "GAUTNLET.Game",
-        "FishNet.Runtime"
+        "FishNet.Runtime",
+        "UnityEngine.UI"
     ],
     "optionalUnityReferences": [
         "TestAssemblies"

@@ -4,6 +4,10 @@ namespace Fragsurf.Movement {
 
     public class ParryShieldEffect : MonoBehaviour {
 
+        // ForceField(parry) is additive and lit only through Emission, so colour alpha does
+        // nothing there; it exposes _Fade, which scales the emission. _BaseColor and _Color
+        // cover ordinary alpha-blended materials if a different prefab is assigned.
+        private static readonly int FadeId = Shader.PropertyToID("_Fade");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly Vector3 HiddenScale = Vector3.zero;
@@ -11,6 +15,9 @@ namespace Fragsurf.Movement {
         private Transform _poolParent;
         private Renderer[] _renderers;
         private Color[] _baseColors;
+        private bool[] _hasFade;
+        private bool[] _hasBaseColor;
+        private bool[] _hasColor;
         private MaterialPropertyBlock _propertyBlock;
 
         private enum PlaybackState {
@@ -216,6 +223,9 @@ namespace Fragsurf.Movement {
             _propertyBlock = new MaterialPropertyBlock();
             _renderers = GetComponentsInChildren<Renderer>(true);
             _baseColors = new Color[_renderers.Length];
+            _hasFade = new bool[_renderers.Length];
+            _hasBaseColor = new bool[_renderers.Length];
+            _hasColor = new bool[_renderers.Length];
 
             if (_renderers.Length == 0) {
                 Debug.LogWarning($"[ParryShieldEffect] '{name}' has no Renderer components in children. The object can spawn but will not be visible.", this);
@@ -224,6 +234,13 @@ namespace Fragsurf.Movement {
             for (int i = 0; i < _renderers.Length; i++) {
                 Material material = _renderers[i] != null ? _renderers[i].sharedMaterial : null;
                 _baseColors[i] = GetMaterialColor(material);
+                _hasFade[i] = material != null && material.HasProperty(FadeId);
+                _hasBaseColor[i] = material != null && material.HasProperty(BaseColorId);
+                _hasColor[i] = material != null && material.HasProperty(ColorId);
+
+                if (material != null && !_hasFade[i] && !_hasBaseColor[i] && !_hasColor[i]) {
+                    Debug.LogWarning($"[ParryShieldEffect] Material '{material.name}' on '{_renderers[i].name}' has no _Fade, _BaseColor or _Color property, so it cannot fade. Only its scale will animate.", this);
+                }
             }
         }
 
@@ -231,18 +248,23 @@ namespace Fragsurf.Movement {
             if (_renderers == null)
                 return;
 
+            _currentAlpha = Mathf.Clamp01(alpha);
+
             for (int i = 0; i < _renderers.Length; i++) {
                 Renderer renderer = _renderers[i];
                 if (renderer == null)
                     continue;
 
-                _currentAlpha = Mathf.Clamp01(alpha);
                 Color color = _baseColors[i];
                 color.a *= _currentAlpha;
 
                 renderer.GetPropertyBlock(_propertyBlock);
-                _propertyBlock.SetColor(ColorId, color);
-                _propertyBlock.SetColor(BaseColorId, color);
+                if (_hasFade[i])
+                    _propertyBlock.SetFloat(FadeId, _currentAlpha);
+                if (_hasBaseColor[i])
+                    _propertyBlock.SetColor(BaseColorId, color);
+                if (_hasColor[i])
+                    _propertyBlock.SetColor(ColorId, color);
                 renderer.SetPropertyBlock(_propertyBlock);
             }
         }

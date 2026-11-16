@@ -2,8 +2,8 @@
     "name": "GAUTNLET.Game",
     "references": [
         "FishNet.Runtime",
-        "Unity.Cinemachine",
         "Unity.TextMeshPro",
+        "Unity.InputSystem",
         "UnityEngine.UI"
     ],
     "includePlatforms": [],

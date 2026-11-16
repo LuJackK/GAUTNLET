@@ -1,10 +1,11 @@
 using System;
 using UnityEngine;
 using TMPro;
-using FishNet;
 using FishNet.Managing;
 using FishNet.Managing.Scened;
+using FishNet.Transporting;
 using FishNet.Transporting.Tugboat;
+using GAUNTLET.Networking;
 using System.Collections;
 using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
 
@@ -17,25 +18,20 @@ public class MenuController : MonoBehaviour
     [Header("Networking")]
     [SerializeField] private TMP_InputField ipInputField;
     [SerializeField] private GameObject menuCanvas;
-    [SerializeField] private NetworkManager networkManager;
     [SerializeField] private MapSelectScreen mapSelectScreen;
+    private NetworkManager networkManager;
     private Tugboat tugboat;
     private bool isStartingHost;
 
     private void Start()
     {
-        if (networkManager == null)
-        {
-            networkManager = InstanceFinder.NetworkManager;
-        }
-
+        // The session's NetworkManager comes from a prefab and outlives the menu scene, so the
+        // menu works the same on first launch and after returning from a match.
+        networkManager = GameSession.EnsureNetworkManager();
         if (networkManager != null)
         {
             tugboat = networkManager.TransportManager.GetTransport<Tugboat>();
-        }
-        else
-        {
-            Debug.LogError("MenuController: NetworkManager not found!");
+            networkManager.ClientManager.OnClientConnectionState += OnClientConnectionState;
         }
 
         ResolveMapSelectScreen();
@@ -47,8 +43,24 @@ public class MenuController : MonoBehaviour
         }
     }
 
+    // A join that fails or times out, or a host that could not start, ends here. Without this
+    // the menu stayed hidden and there was nothing left on screen to click.
+    private void OnClientConnectionState(ClientConnectionStateArgs args)
+    {
+        if (args.ConnectionState != LocalConnectionState.Stopped)
+            return;
+
+        isStartingHost = false;
+        if (menuCanvas != null) menuCanvas.SetActive(true);
+    }
+
     private void OnDestroy()
     {
+        if (networkManager != null)
+        {
+            networkManager.ClientManager.OnClientConnectionState -= OnClientConnectionState;
+        }
+
         if (mapSelectScreen != null)
         {
             mapSelectScreen.MapSelected.RemoveListener(OnMapSelectedForHosting);
@@ -58,6 +70,11 @@ public class MenuController : MonoBehaviour
     public void OnTutorialClicked()
     {
         if (networkManager == null) return;
+        if (!Application.CanStreamedLevelBeLoaded(tutorialSceneName))
+        {
+            Debug.LogError($"MenuController: tutorial scene '{tutorialSceneName}' is not in the build's scene list.");
+            return;
+        }
 
         Debug.Log("Starting Tutorial (Local Host)...");
         networkManager.ServerManager.StartConnection();
@@ -96,7 +113,17 @@ public class MenuController : MonoBehaviour
             ip = ipInputField.text;
         }
 
-        Debug.Log($"Joining Game at {ip}...");
+        // "address:port" reaches a server on a port other than the default. An address with
+        // more than one colon is IPv6 and is left alone.
+        ip = ip.Trim();
+        int colon = ip.IndexOf(':');
+        if (colon > 0 && colon == ip.LastIndexOf(':') && ushort.TryParse(ip.Substring(colon + 1), out ushort port) && port > 0)
+        {
+            tugboat.SetPort(port);
+            ip = ip.Substring(0, colon);
+        }
+
+        Debug.Log($"Joining Game at {ip}:{tugboat.GetPort()}...");
         tugboat.SetClientAddress(ip);
         networkManager.ClientManager.StartConnection();
         
@@ -136,6 +163,11 @@ public class MenuController : MonoBehaviour
     {
         if (networkManager == null) return;
         if (isStartingHost) return;
+        if (!Application.CanStreamedLevelBeLoaded(selectedSceneName))
+        {
+            Debug.LogError($"MenuController: map '{selectedSceneName}' is not in the build's scene list.");
+            return;
+        }
         isStartingHost = true;
 
         MenuCoroutineRunner.Run(StartHostAfterMapLoad(selectedSceneName));

@@ -4,11 +4,11 @@ This folder contains small Unity UI helpers for menus, player HUD readouts, worl
 
 ## Key Scripts
 
-- `MenuController.cs` drives the main menu host/join/tutorial buttons. It uses FishNet `NetworkManager`, the Tugboat transport, and FishNet scene loading to start a host/client and load the tutorial scene or the map chosen in `MapSelectScreen`.
+- `MenuController.cs` drives the main menu host/join/tutorial buttons. It gets the `NetworkManager` from `GameSession.EnsureNetworkManager()` (never a scene reference), and uses the Tugboat transport, and FishNet scene loading to start a host/client and load the tutorial scene or the map chosen in `MapSelectScreen`. The join field takes `address` or `address:port`.
 - `MapSelectScreen.cs` lists the hostable maps (display name and scene name, set in the Inspector) and raises `MapSelected`.
-- `InGameMenu.cs` is the Escape overlay in a match, with a return to `MenuScreen`.
+- `InGameMenu.cs` is the Escape overlay. It is created at startup, persists across scenes and builds its own canvas in code. In a match it offers Resume, Main Menu and Quit; in `MenuScreen` only Resume and Quit. While it is open the cursor is free and `LocalInputCollector` and `PlayerAiming` ignore input (`InGameMenu.IsOpen`).
 - `PlayerHealthBillboard.cs` creates and updates a world-space `TextMesh` health label above non-owned players. It subscribes to `NetworkedCharacter.HealthChanged`, hides the label for the owning player, and faces the active camera in `LateUpdate`.
-- `SingleEventSystemGuard.cs` is a static runtime guard that runs after scene loads. It keeps one active `EventSystem`, preferring a scene-level one over any attached under a FishNet `NetworkObject`.
+- `SingleEventSystemGuard.cs` owns the one `EventSystem`: a persistent object created at startup with an `InputSystemUIInputModule`. After every scene load it switches off any EventSystem the scene brought. Scenes do not need one.
 - `Speedometer.cs` defines `VelocityDisplay` and shows `SurfCharacter.moveData.velocity` in a TMP text field. The class/file name mismatch is intentional in the current codebase but can be surprising.
 - `StaminaUI.cs` builds stamina bar instances from a prefab and fills them from `SurfCharacter.moveData.stamina`, `MaxStamina` and `StaminaRegenRate` (base plus pickup upgrades). It also shows melee and parry cooldowns.
 
@@ -17,12 +17,13 @@ This folder contains small Unity UI helpers for menus, player HUD readouts, worl
 - Networking UI depends on FishNet (`InstanceFinder`, `NetworkManager`, scene management) and Tugboat for client address selection.
 - HUD readouts depend on `Fragsurf.Movement.SurfCharacter`, especially `moveData` and `movementConfig`.
 - Text UI uses TextMeshPro for menu/speed labels, while health billboards use Unity `TextMesh` in world space.
-- Scene transitions can create duplicate EventSystems, so `SingleEventSystemGuard` enforces one active system globally after each scene load.
+- UI clicks go through the persistent EventSystem. Do not rely on a scene's own: a map without one, or one that lost a race with the menu's during a scene change, is what once made the Escape menu unclickable.
 
 ## Gotchas
 
 - Many references are public or serialized fields expected to be assigned in Unity. Null checks generally fail quietly, so broken Inspector wiring can look like "nothing happens."
-- `MenuController` hides `menuCanvas` immediately after starting host/join flows; scene loading is only done by host/tutorial paths after the server reports started.
+- `MenuController` hides `menuCanvas` immediately after starting host/join flows; scene loading is only done by host/tutorial paths after the server reports started. If the client connection stops while the menu scene is still up (a failed join), the canvas is shown again.
+- Host and Tutorial refuse to start for a scene that is not in the build's scene list. That list comes from the active build profile (`Assets/Settings/Build Profiles/`), which stores scene paths: moving or renaming a scene means updating the profiles as well as the Build Settings list.
 - `PlayerHealthBillboard.Initialize(...)` must be called by another gameplay script; this component does not discover its character on its own.
 - `StaminaUI` assumes `barContainer` is assigned and that `barPrefab` has either a child named `Fill` with an `Image` or an `Image` on the root.
 - Namespace usage is mixed: `PlayerHealthBillboard`, `SingleEventSystemGuard` and `InGameMenu` are in `GAUNTLET.UI`, while `MenuController`, `MapSelectScreen`, `VelocityDisplay`, and `StaminaUI` are global namespace classes.
@@ -30,6 +31,7 @@ This folder contains small Unity UI helpers for menus, player HUD readouts, worl
 ## Where To Start
 
 - Menu or connection button behavior: start with `MenuController.cs`.
-- Duplicate EventSystem warnings or UI input focus problems after loading scenes: start with `SingleEventSystemGuard.cs`.
+- Buttons that cannot be clicked, or duplicate EventSystem warnings: start with `SingleEventSystemGuard.cs`.
+- Escape overlay, cursor lock, quitting: `InGameMenu.cs`.
 - Speed or stamina HUD changes: start with `Speedometer.cs` and `StaminaUI.cs`, then inspect the assigned prefabs/scene objects in Unity.
 - Overhead health label changes: start with `PlayerHealthBillboard.cs` and find the gameplay code that calls `Initialize`.

@@ -46,7 +46,21 @@ namespace Fragsurf.Movement {
             if (t >= 1f) {
                 _playing = false;
                 gameObject.SetActive(false);
+                return;
             }
+
+            // Ease out so the line reads at full strength for its first moments,
+            // and let the tail fade ahead of the head so it trails off.
+            float headAlpha = 1f - t * t;
+            float tailAlpha = 1f - Mathf.Clamp01(t * 1.6f);
+
+            Color head = _startColor;
+            head.a *= headAlpha;
+            Color tail = _startColor;
+            tail.a *= tailAlpha;
+
+            _lineRenderer.startColor = tail;
+            _lineRenderer.endColor = head;
         }
 
         private void CacheLineRenderer() {

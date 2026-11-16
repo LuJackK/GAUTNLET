@@ -1,11 +1,16 @@
 using UnityEngine;
-using Unity.Cinemachine;
 using Fragsurf.Movement;
 using GAUNTLET.UI;
 
+/// <summary>
+/// Owns the local player's look angles. Mouse input goes into <see cref="Yaw"/> and <see cref="Pitch"/>;
+/// the simulation input (<c>LocalInputCollector</c>) and the camera (<c>PlayerCamera</c>) both read them
+/// from here. Nothing reads look angles back from a camera transform.
+/// </summary>
 public class PlayerAiming : MonoBehaviour
 {
 	[Header("References")]
+	[Tooltip("Rotated to the look yaw every frame. The character model hangs under this.")]
 	public Transform bodyTransform;
 
 	[Header("Sensitivity")]
@@ -14,18 +19,17 @@ public class PlayerAiming : MonoBehaviour
 	public float verticalSensitivity   = 1f;
 
 	[Header("Restrictions")]
-	public float minYRotation = -90f;
-	public float maxYRotation = 90f;
-    
-    [Header("Turn Clamping")]
-    public float maxTurnSpeed = -1f; // Negative = unlimited
+	[Tooltip("Lowest pitch in degrees (looking up is negative).")]
+	public float minYRotation = -89f;
+	[Tooltip("Highest pitch in degrees (looking down is positive).")]
+	public float maxYRotation = 89f;
 
-    [Header("Ownership")]
-    [SerializeField] private bool requireLocalAuthority = true;
+	[Header("Turn Clamping")]
+	[Tooltip("Maximum yaw rate in degrees per second. Zero or negative means unlimited. Nothing in the game sets this; heavy melee limits how fast the lunge turns, not the camera.")]
+	public float maxTurnSpeed = -1f;
 
-	// The real rotation of the camera without recoil.
-	private Vector3 realRotation;
-    private NetworkedCharacter _networkedCharacter;
+	[Header("Ownership")]
+	[SerializeField] private bool requireLocalAuthority = true;
 
 	[Header("Aimpunch")]
 	[Tooltip("bigger number makes the response more damped, smaller is less damped, currently the system will overshoot, with larger damping values it won't")]
@@ -40,12 +44,29 @@ public class PlayerAiming : MonoBehaviour
 	[HideInInspector]
 	public Vector2 punchAngleVel;
 
-	[Header("Cinemachine")]
-	public CinemachineCamera freeLookCamera;
+	// The real look rotation without recoil: x is pitch, y is yaw.
+	private Vector3 realRotation;
+	private NetworkedCharacter _networkedCharacter;
+
+	/// <summary>Look yaw in degrees, without view punch. This is what the simulation uses.</summary>
+	public float Yaw => realRotation.y;
+
+	/// <summary>Look pitch in degrees, without view punch. Positive looks down. This is what the simulation uses.</summary>
+	public float Pitch => realRotation.x;
+
+	/// <summary>Rotation the camera should render with: the look angles plus view punch.</summary>
+	public Quaternion ViewRotation => Quaternion.Euler(realRotation.x + punchAngle.x, realRotation.y + punchAngle.y, 0f);
+
+	private void Awake()
+	{
+		// Start from wherever the body is facing so an unspawned or offline player does not snap to yaw 0.
+		if (bodyTransform != null)
+			realRotation.y = bodyTransform.eulerAngles.y;
+	}
 
 	private void Start()
 	{
-        _networkedCharacter = GetComponentInParent<NetworkedCharacter>();
+		_networkedCharacter = GetComponentInParent<NetworkedCharacter>();
 
 		if (HasLocalPresentationAuthority() && !InGameMenu.IsOpen)
 		{
@@ -56,8 +77,8 @@ public class PlayerAiming : MonoBehaviour
 
 	private void Update()
 	{
-        if (!HasLocalPresentationAuthority())
-            return;
+		if (!HasLocalPresentationAuthority())
+			return;
 
 		if (InGameMenu.IsOpen)
 			return;
@@ -68,59 +89,29 @@ public class PlayerAiming : MonoBehaviour
 
 		DecayPunchAngle();
 
-		// Input
 		float xMovement = Input.GetAxisRaw("Mouse X") * horizontalSensitivity * sensitivityMultiplier;
-        
-        if (maxTurnSpeed > 0f) {
-            xMovement = Mathf.Clamp(xMovement, -maxTurnSpeed, maxTurnSpeed);
-        }
+		float yMovement = -Input.GetAxisRaw("Mouse Y") * verticalSensitivity * sensitivityMultiplier;
 
-		float yMovement = -Input.GetAxisRaw("Mouse Y") * verticalSensitivity  * sensitivityMultiplier;
-
-		// Calculate real rotation from input
-		realRotation   = new Vector3(Mathf.Clamp(realRotation.x + yMovement, minYRotation, maxYRotation), realRotation.y + xMovement, realRotation.z);
-		realRotation.z = Mathf.Lerp(realRotation.z, 0f, Time.deltaTime * 3f);
-
-		// Apply real rotation to body.
-		bodyTransform.eulerAngles = Vector3.Scale(realRotation, new Vector3(0f, 1f, 0f));
-
-		// Apply rotation and recoil.
-		Vector3 cameraEulerPunchApplied = realRotation;
-		cameraEulerPunchApplied.x += punchAngle.x;
-		cameraEulerPunchApplied.y += punchAngle.y;
-
-
-		if (freeLookCamera != null)
+		if (maxTurnSpeed > 0f)
 		{
-			// Drive Cinemachine 3.x (CinemachineCamera)
-            var orbital = freeLookCamera.GetComponent<CinemachineOrbitalFollow>();
-            
-            // Auto-disable conflicting input driver if present.
-            var inputController = freeLookCamera.GetComponent<CinemachineInputAxisController>();
-            if (inputController != null && inputController.enabled) {
-                Debug.LogWarning("Disabling CinemachineInputAxisController to allow PlayerAiming clamping control.");
-                inputController.enabled = false;
-            }
-
-            if (orbital != null) {
-                // This component is local-presentation only. Remote avatars should not drive it.
-                if (maxTurnSpeed > 0f) {
-                     // Debug.Log($"Clamping active. Raw Input: {xMovement}, Clamped: {Mathf.Clamp(xMovement, -maxTurnSpeed, maxTurnSpeed)}");
-                }
-
-                orbital.HorizontalAxis.Value = cameraEulerPunchApplied.y;
-                orbital.VerticalAxis.Value = cameraEulerPunchApplied.x;
-            }
-            else
-            {
-                Debug.LogError("PlayerAiming: CinemachineCamera assigned but 'CinemachineOrbitalFollow' component missing!");
-            }
+			float maxStep = maxTurnSpeed * Time.deltaTime;
+			xMovement = Mathf.Clamp(xMovement, -maxStep, maxStep);
 		}
-		else 
-		{
-			// Standard Camera
-			transform.eulerAngles = cameraEulerPunchApplied;
-		}
+
+		realRotation.x = Mathf.Clamp(realRotation.x + yMovement, minYRotation, maxYRotation);
+		realRotation.y = Mathf.Repeat(realRotation.y + xMovement, 360f);
+
+		ApplyBodyYaw();
+	}
+
+	/// <summary>
+	/// Sets the look angles directly, for spawns and authoritative corrections. Works while the component is disabled.
+	/// </summary>
+	public void SetLook(float yaw, float pitch)
+	{
+		realRotation.x = Mathf.Clamp(NormalizeSignedAngle(pitch), minYRotation, maxYRotation);
+		realRotation.y = Mathf.Repeat(yaw, 360f);
+		ApplyBodyYaw();
 	}
 
 	public void ViewPunch(Vector2 punchAmount)
@@ -130,6 +121,12 @@ public class PlayerAiming : MonoBehaviour
 
 		// Recoil go up.
 		punchAngleVel -= punchAmount * 20;
+	}
+
+	private void ApplyBodyYaw()
+	{
+		if (bodyTransform != null)
+			bodyTransform.eulerAngles = new Vector3(0f, realRotation.y, 0f);
 	}
 
 	private void DecayPunchAngle()
@@ -154,16 +151,26 @@ public class PlayerAiming : MonoBehaviour
 		}
 	}
 
-    private bool HasLocalPresentationAuthority() {
-        if (!requireLocalAuthority)
-            return true;
+	private static float NormalizeSignedAngle(float angle)
+	{
+		angle %= 360f;
+		if (angle > 180f)
+			angle -= 360f;
+		if (angle < -180f)
+			angle += 360f;
+		return angle;
+	}
 
-        if (_networkedCharacter == null)
-            return true;
+	private bool HasLocalPresentationAuthority() {
+		if (!requireLocalAuthority)
+			return true;
 
-        if (!_networkedCharacter.IsClientInitialized && !_networkedCharacter.IsServerInitialized)
-            return true;
+		if (_networkedCharacter == null)
+			return true;
 
-        return _networkedCharacter.IsOwner;
-    }
+		if (!_networkedCharacter.IsClientInitialized && !_networkedCharacter.IsServerInitialized)
+			return true;
+
+		return _networkedCharacter.IsOwner;
+	}
 }

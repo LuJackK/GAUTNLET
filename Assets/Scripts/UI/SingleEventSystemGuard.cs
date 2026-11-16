@@ -1,89 +1,62 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
-using FishNet.Object;
 
 namespace GAUNTLET.UI
 {
     /// <summary>
-    /// Ensures only one active EventSystem exists after scene transitions.
-    /// Prevents duplicate EventSystem warnings and input focus conflicts.
+    /// Owns the one EventSystem the game uses. It is created at startup, survives every scene
+    /// load, and any EventSystem a scene brings along is switched off in its favour.
+    ///
+    /// Scenes do not need an EventSystem of their own. Relying on scene ones is what used to
+    /// leave the Escape menu unclickable: a map without one had nothing to deliver clicks, and
+    /// when the menu's and a map's were both alive during a scene change, the survivor could be
+    /// the one in the scene that was about to unload.
     /// </summary>
     public static class SingleEventSystemGuard
     {
+        private static EventSystem persistent;
+
+        /// <summary>The persistent EventSystem, created on first use.</summary>
+        public static EventSystem Ensure()
+        {
+            if (persistent == null)
+            {
+                GameObject go = new GameObject("EventSystem (persistent)");
+                Object.DontDestroyOnLoad(go);
+                persistent = go.AddComponent<EventSystem>();
+                // With no actions assigned the module uses the Input System's default UI actions.
+                go.AddComponent<InputSystemUIInputModule>();
+            }
+
+            EventSystem[] systems = Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None);
+            for (int i = 0; i < systems.Length; i++)
+            {
+                EventSystem other = systems[i];
+                if (other == persistent || !other.enabled)
+                    continue;
+
+                // Only the components are switched off: the object may carry other things.
+                foreach (BaseInputModule module in other.GetComponents<BaseInputModule>())
+                    module.enabled = false;
+                other.enabled = false;
+            }
+
+            return persistent;
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Initialize()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneLoaded += OnSceneLoaded;
-            EnforceSingleEventSystem("Initial");
+            Ensure();
         }
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            EnforceSingleEventSystem($"SceneLoaded:{scene.name}");
-        }
-
-        private static void EnforceSingleEventSystem(string phase)
-        {
-            EventSystem[] systems = Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None);
-            if (systems == null || systems.Length <= 1)
-                return;
-
-            EventSystem keep = null;
-
-            // Prefer a non-networked (scene-level) EventSystem.
-            for (int i = 0; i < systems.Length; i++)
-            {
-                if (systems[i] != null && systems[i].isActiveAndEnabled && !IsOnNetworkedObjectPath(systems[i]))
-                {
-                    keep = systems[i];
-                    break;
-                }
-            }
-
-            // Otherwise keep any active EventSystem.
-            for (int i = 0; i < systems.Length; i++)
-            {
-                if (keep == null && systems[i] != null && systems[i].isActiveAndEnabled)
-                {
-                    keep = systems[i];
-                    break;
-                }
-            }
-
-            if (keep == null)
-                keep = systems[0];
-
-            for (int i = 0; i < systems.Length; i++)
-            {
-                EventSystem es = systems[i];
-                if (es == null || es == keep)
-                    continue;
-
-                if (IsOnNetworkedObjectPath(es))
-                {
-                    BaseInputModule[] modules = es.GetComponents<BaseInputModule>();
-                    for (int j = 0; j < modules.Length; j++)
-                    {
-                        if (modules[j] != null)
-                            Object.Destroy(modules[j]);
-                    }
-
-                    Object.Destroy(es);
-                }
-                else
-                {
-                    es.gameObject.SetActive(false);
-                }
-            }
-
-            Debug.Log($"[SingleEventSystemGuard] {phase}: kept '{keep.name}', disabled {systems.Length - 1} duplicate EventSystem(s).");
-        }
-
-        private static bool IsOnNetworkedObjectPath(EventSystem system)
-        {
-            return system != null && system.GetComponentInParent<NetworkObject>() != null;
+            Ensure();
         }
     }
 }

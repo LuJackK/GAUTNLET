@@ -14,9 +14,13 @@ namespace Fragsurf.Movement {
             public float Pitch;
         }
 
+        // Presses that take their look direction from the frame they were pressed on, and
+        // held charges that take it from the frame they were released on.
+        private const byte AimedPressButtons = InputFrame.BTN_DASH | InputFrame.BTN_MELEE | InputFrame.BTN_ROCKET | InputFrame.BTN_SLAM;
+        private const byte ChargeButtons = InputFrame.BTN_MELEE | InputFrame.BTN_SLAM;
+
         private byte _prevButtons;
         private NetworkObject _networkObject;
-        private SurfCharacter _surfCharacter;
         private PlayerAiming _playerAiming;
         private BufferedInputState _bufferedState;
         private BufferedInputState _pendingDirectionalState;
@@ -28,7 +32,6 @@ namespace Fragsurf.Movement {
 
         private void Awake() {
             _networkObject = GetComponent<NetworkObject>();
-            _surfCharacter = GetComponent<SurfCharacter>();
             _playerAiming = GetComponentInChildren<PlayerAiming>(true);
             if (_networkObject == null) {
                 Debug.LogWarning("[LocalInputCollector] NetworkObject not found on this GameObject.", this);
@@ -48,11 +51,11 @@ namespace Fragsurf.Movement {
         public InputFrame GatherInput(int frame) {
             byte justPressed = _pendingJustPressed;
             bool usePressDirectionalSnapshot = _hasPendingDirectionalState
-                && (justPressed & (InputFrame.BTN_DASH | InputFrame.BTN_MELEE)) != 0;
+                && (justPressed & AimedPressButtons) != 0;
             byte buttons = (byte)(_bufferedState.Buttons | _pendingPressedButtons);
             bool useReleaseDirectionalSnapshot = !usePressDirectionalSnapshot
                 && _hasPendingReleaseDirectionalState
-                && (buttons & InputFrame.BTN_MELEE) == 0;
+                && (buttons & ChargeButtons) == 0;
             BufferedInputState state = usePressDirectionalSnapshot
                 ? _pendingDirectionalState
                 : (useReleaseDirectionalSnapshot ? _pendingReleaseDirectionalState : _bufferedState);
@@ -109,14 +112,14 @@ namespace Fragsurf.Movement {
             if (justPressed != 0) {
                 _pendingPressedButtons |= justPressed;
                 _pendingJustPressed |= justPressed;
-                if ((justPressed & (InputFrame.BTN_DASH | InputFrame.BTN_MELEE)) != 0) {
+                if ((justPressed & AimedPressButtons) != 0) {
                     _pendingDirectionalState = state;
                     _hasPendingDirectionalState = true;
                 }
             }
 
             byte justReleased = (byte)(_prevButtons & ~state.Buttons);
-            if ((justReleased & InputFrame.BTN_MELEE) != 0) {
+            if ((justReleased & ChargeButtons) != 0) {
                 _pendingReleaseDirectionalState = state;
                 _hasPendingReleaseDirectionalState = true;
             }
@@ -129,11 +132,11 @@ namespace Fragsurf.Movement {
             yaw = transform.eulerAngles.y;
             pitch = 0f;
 
-            if (_playerAiming != null && _playerAiming.bodyTransform != null)
-                yaw = _playerAiming.bodyTransform.eulerAngles.y;
-
-            if (_surfCharacter != null && _surfCharacter.viewTransform != null)
-                pitch = NormalizeSignedAngle(_surfCharacter.viewTransform.eulerAngles.x);
+            // Look angles come from PlayerAiming, never from the rendered camera transform.
+            if (_playerAiming != null) {
+                yaw = _playerAiming.Yaw;
+                pitch = _playerAiming.Pitch;
+            }
         }
 
         private static sbyte ReadAxisByte(string axisName) {
@@ -147,16 +150,10 @@ namespace Fragsurf.Movement {
             if (Input.GetKey(KeyCode.Q))    buttons |= InputFrame.BTN_MELEE;
             if (Input.GetButton("Crouch"))  buttons |= InputFrame.BTN_CROUCH;
             if (Input.GetKey(KeyCode.F))    buttons |= InputFrame.BTN_BLOCK;
+            // Experimental abilities.
+            if (Input.GetKey(KeyCode.E) || Input.GetMouseButton(1)) buttons |= InputFrame.BTN_ROCKET;
+            if (Input.GetKey(KeyCode.R))    buttons |= InputFrame.BTN_SLAM;
             return buttons;
-        }
-
-        private static float NormalizeSignedAngle(float angle) {
-            angle %= 360f;
-            if (angle > 180f)
-                angle -= 360f;
-            if (angle < -180f)
-                angle += 360f;
-            return angle;
         }
     }
 }

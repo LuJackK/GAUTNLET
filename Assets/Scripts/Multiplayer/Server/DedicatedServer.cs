@@ -1,0 +1,201 @@
+using System;
+using System.Collections;
+using FishNet.Connection;
+using FishNet.Managing;
+using FishNet.Managing.Scened;
+using FishNet.Transporting;
+using UnityEngine;
+using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
+
+namespace GAUNTLET.Networking
+{
+    /// <summary>
+    /// The server-only process. It has no local player: it starts the FishNet server on the
+    /// session's NetworkManager (GameSession), loads the map as a global scene and then simulates whoever
+    /// connects. Clients join it the same way they join a player host.
+    ///
+    /// It runs when the player is started with -server (any build, normally together with
+    /// -batchmode -nographics) or in a Unity Dedicated Server build, where no flag is needed.
+    /// Arguments: -port &lt;n&gt;, -map &lt;scene name&gt;, -maxplayers &lt;n&gt;.
+    /// </summary>
+    public sealed class DedicatedServer : MonoBehaviour
+    {
+        private const float StartTimeoutSeconds = 10f;
+        private const float MapLoadTimeoutSeconds = 60f;
+
+        private DedicatedServerOptions _options;
+        private NetworkManager _manager;
+        // True when this component is the reason the process exists: it caps the frame rate,
+        // mutes audio and exits the process on a failed start. False when a test launched it.
+        private bool _ownsProcess;
+
+        /// <summary>The server is listening and the map is loaded.</summary>
+        public bool Ready { get; private set; }
+        public string Failure { get; private set; }
+
+        public static bool IsServerBuild
+        {
+            get
+            {
+#if UNITY_SERVER && !UNITY_EDITOR
+                return true;
+#else
+                return false;
+#endif
+            }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void AutoStart()
+        {
+            if (Application.isEditor)
+                return;
+
+            DedicatedServerOptions options = DedicatedServerOptions.Parse(Environment.GetCommandLineArgs(), IsServerBuild);
+            if (options.Enabled)
+                Launch(options, ownsProcess: true);
+        }
+
+        public static DedicatedServer Launch(DedicatedServerOptions options, bool ownsProcess)
+        {
+            GameObject go = new GameObject("DedicatedServer");
+            DontDestroyOnLoad(go);
+            DedicatedServer server = go.AddComponent<DedicatedServer>();
+            server._options = options;
+            server._ownsProcess = ownsProcess;
+            server.StartCoroutine(server.Run());
+            return server;
+        }
+
+        private IEnumerator Run()
+        {
+            if (_options.Error != null)
+            {
+                Fail(_options.Error);
+                yield break;
+            }
+
+            _manager = GameSession.EnsureNetworkManager();
+            if (_manager == null)
+            {
+                Fail("no NetworkManager prefab.");
+                yield break;
+            }
+
+            // In a Dedicated Server build FishNet would start the server by itself from
+            // NetworkManager.Start, before the port is set. This runs before that Start.
+            _manager.ServerManager.SetStartOnHeadless(false);
+
+            Transport transport = _manager.TransportManager.Transport;
+            if (_manager.ServerManager.Started && _options.Port.HasValue && transport.GetPort() != _options.Port.Value)
+            {
+                _manager.ServerManager.StopConnection(false);
+                while (transport.GetConnectionState(true) != LocalConnectionState.Stopped)
+                    yield return null;
+            }
+
+            if (_options.Port.HasValue)
+                transport.SetPort(_options.Port.Value);
+            if (_options.MaxPlayers.HasValue)
+                transport.SetMaximumClients(_options.MaxPlayers.Value);
+
+            if (!Application.CanStreamedLevelBeLoaded(_options.Map))
+            {
+                Fail($"map '{_options.Map}' is not in this build.");
+                yield break;
+            }
+
+            if (!_manager.ServerManager.Started && !_manager.ServerManager.StartConnection())
+            {
+                Fail($"could not start listening on port {transport.GetPort()}.");
+                yield break;
+            }
+
+            float deadline = Time.realtimeSinceStartup + StartTimeoutSeconds;
+            yield return null;
+            while (!_manager.ServerManager.Started)
+            {
+                // A port that is already taken shows up as the socket going back to Stopped.
+                if (transport.GetConnectionState(true) == LocalConnectionState.Stopped ||
+                    Time.realtimeSinceStartup > deadline)
+                {
+                    Fail($"could not start listening on port {transport.GetPort()} (is it already in use?).");
+                    yield break;
+                }
+
+                yield return null;
+            }
+
+            _manager.ServerManager.OnRemoteConnectionState += OnRemoteConnectionState;
+
+            bool loadFinished = false;
+            Action<SceneLoadEndEventArgs> onLoadEnd = args =>
+            {
+                if (args.QueueData.AsServer)
+                    loadFinished = true;
+            };
+            _manager.SceneManager.OnLoadEnd += onLoadEnd;
+
+            // A global scene: every client that connects is told to load it, and the menu
+            // scene this process started in is unloaded.
+            SceneLookupData lookup = new SceneLookupData(_options.Map);
+            SceneLoadData load = new SceneLoadData(lookup);
+            load.ReplaceScenes = ReplaceOption.All;
+            load.PreferredActiveScene = new PreferredScene(lookup);
+            _manager.SceneManager.LoadGlobalScenes(load);
+
+            deadline = Time.realtimeSinceStartup + MapLoadTimeoutSeconds;
+            while (!loadFinished && Time.realtimeSinceStartup <= deadline)
+                yield return null;
+            _manager.SceneManager.OnLoadEnd -= onLoadEnd;
+
+            if (!UnitySceneManager.GetSceneByName(_options.Map).isLoaded)
+            {
+                Fail($"map '{_options.Map}' did not load.");
+                yield break;
+            }
+
+            if (_ownsProcess)
+            {
+                // Nothing is rendered, so nothing else paces the loop. Without a cap the
+                // process spins a whole core. FishNet needs at least one frame per tick.
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = _manager.TimeManager.TickRate + 15;
+                AudioListener.volume = 0f;
+            }
+
+            Ready = true;
+            Debug.Log($"[DedicatedServer] Ready. port={transport.GetPort()} (UDP), map={_options.Map}, " +
+                      $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={transport.GetMaximumClients()}.");
+        }
+
+        private void OnRemoteConnectionState(NetworkConnection connection, RemoteConnectionStateArgs args)
+        {
+            if (args.ConnectionState == RemoteConnectionState.Started)
+            {
+                string address = _manager.TransportManager.Transport.GetConnectionAddress(connection.ClientId);
+                Debug.Log($"[DedicatedServer] Client {connection.ClientId} connected from {address}. players={_manager.ServerManager.Clients.Count}.");
+            }
+            else if (args.ConnectionState == RemoteConnectionState.Stopped)
+            {
+                // The leaving client is still in the list while this runs.
+                int remaining = Mathf.Max(0, _manager.ServerManager.Clients.Count - 1);
+                Debug.Log($"[DedicatedServer] Client {connection.ClientId} disconnected. players={remaining}.");
+            }
+        }
+
+        private void Fail(string reason)
+        {
+            Failure = reason;
+            Debug.LogError($"[DedicatedServer] Not started: {reason}");
+            if (_ownsProcess)
+                Application.Quit(1);
+        }
+
+        private void OnDestroy()
+        {
+            if (_manager != null)
+                _manager.ServerManager.OnRemoteConnectionState -= OnRemoteConnectionState;
+        }
+    }
+}

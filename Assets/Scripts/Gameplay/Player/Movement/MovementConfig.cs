@@ -60,16 +60,29 @@ namespace Fragsurf.Movement {
         public float heavyMeleeRecoveryDuration = 0.5f;
         [Tooltip("Ground drag during melee recovery.")]
         public float heavyMeleeRecoveryDrag = 3f;
-        public float heavyMeleeTurnClamp = 0.7f; // Max degrees per frame or similar metric
+        [Tooltip("How fast the lunge turns toward the look yaw, in degrees per second. Speed is kept; the camera is not limited.")]
+        [FormerlySerializedAs("heavyMeleeTurnClamp")]
+        public float heavyMeleeTurnRate = 90f;
         public float heavyMeleeCooldown = 2.0f; // Time between end of recovery and next charge
 
         [Header("Heavy Melee Physics")]
-        [Tooltip("Ground drag while charging.")]
+        [Tooltip("Drag on horizontal speed while charging on the ground.")]
         public float heavyMeleeChargeFriction = 6.0f;
-        [Range(0f, 1f)] public float meleeChargeMomentumRetention = 0.8f;
-        [Tooltip("How fast carried momentum turns toward input while charging or recovering, m/s^2.")]
+        [Tooltip("Drag on horizontal speed while charging in the air. Zero carries all momentum through the hover.")]
+        public float heavyMeleeChargeAirDrag = 0f;
+        [Tooltip("How quickly an airborne charge's vertical speed settles to the sink speed, per second. Higher catches a jump or fall sooner.")]
+        public float heavyMeleeChargeHoverDamping = 10f;
+        [Tooltip("Downward speed an airborne charge settles to, m/s. Zero is a level hover.")]
+        public float heavyMeleeChargeSinkSpeed = 0.5f;
+        [Tooltip("Speed that movement input alone can reach during melee recovery, m/s. Carried momentum above this is kept but not added to.")]
+        public float heavyMeleeMoveSpeed = 7f;
+        [Tooltip("Acceleration from movement input during melee recovery, m/s^2. A charge ignores movement input.")]
         [FormerlySerializedAs("airControlAcceleration")]
         public float heavyMeleeSteerAcceleration = 18f;
+
+        [Header("Experimental abilities")]
+        [Tooltip("Abilities being tried out. Each is off unless switched on here.")]
+        public ExperimentalAbilityConfig experimental = new ExperimentalAbilityConfig();
 
         [Header("Parry")]
         [Tooltip("How long the parry window stays active after pressing parry.")]

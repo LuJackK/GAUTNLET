@@ -176,7 +176,17 @@ namespace Fragsurf.Movement {
                 ParrySuccessThisFrame = BoolToByte(state != null && state.parrySuccessThisFrame),
                 LastConsumedParryPressFrame = (state != null) ? state.lastConsumedParryPressFrame : -1,
                 LastConsumedJumpPressFrame = (state != null) ? state.lastConsumedJumpPressFrame : -1,
-                LastConsumedDashPressFrame = (state != null) ? state.lastConsumedDashPressFrame : -1
+                LastConsumedDashPressFrame = (state != null) ? state.lastConsumedDashPressFrame : -1,
+                MeleeKind = (byte)((state != null) ? (int)state.meleeKind : (int)MoveData.MeleeKind.Heavy),
+                MeleeLungeDuration = (state != null) ? state.meleeLungeDuration : 0f,
+                SlamVelocity = (state != null) ? state.slamVelocity : Vector3.zero,
+                JetpackTimer = (state != null) ? state.jetpackTimer : 0f,
+                JetpackUsed = BoolToByte(state != null && state.jetpackUsed),
+                RocketActive = BoolToByte(state != null && state.rocketActive),
+                RocketPosition = (state != null) ? state.rocketPosition : Vector3.zero,
+                RocketVelocity = (state != null) ? state.rocketVelocity : Vector3.zero,
+                RocketTimer = (state != null) ? state.rocketTimer : 0f,
+                RocketCooldownTimer = (state != null) ? state.rocketCooldownTimer : 0f
             };
 
             NetcodeTraceRecorder.Record(_owner, "snapshotBuilt", frame, state, data.LastInput, true, sourceTick: frame);
@@ -352,6 +362,16 @@ namespace Fragsurf.Movement {
             state.lastConsumedParryPressFrame = reconcileData.LastConsumedParryPressFrame;
             state.lastConsumedJumpPressFrame = reconcileData.LastConsumedJumpPressFrame;
             state.lastConsumedDashPressFrame = reconcileData.LastConsumedDashPressFrame;
+            state.meleeKind = (MoveData.MeleeKind)Mathf.Clamp(reconcileData.MeleeKind, (byte)MoveData.MeleeKind.Heavy, (byte)MoveData.MeleeKind.Slam);
+            state.meleeLungeDuration = reconcileData.MeleeLungeDuration;
+            state.slamVelocity = reconcileData.SlamVelocity;
+            state.jetpackTimer = reconcileData.JetpackTimer;
+            state.jetpackUsed = ByteToBool(reconcileData.JetpackUsed);
+            state.rocketActive = ByteToBool(reconcileData.RocketActive);
+            state.rocketPosition = reconcileData.RocketPosition;
+            state.rocketVelocity = reconcileData.RocketVelocity;
+            state.rocketTimer = reconcileData.RocketTimer;
+            state.rocketCooldownTimer = reconcileData.RocketCooldownTimer;
 
             return state;
         }
@@ -505,6 +525,8 @@ namespace Fragsurf.Movement {
                 state.meleeHoldTimer = Mathf.Lerp(from.meleeHoldTimer, to.meleeHoldTimer, t);
                 state.parryTimer = Mathf.Lerp(from.parryTimer, to.parryTimer, t);
                 state.parryCooldownTimer = Mathf.Lerp(from.parryCooldownTimer, to.parryCooldownTimer, t);
+                if (from.rocketActive && to.rocketActive)
+                    state.rocketPosition = Vector3.Lerp(from.rocketPosition, to.rocketPosition, t);
                 return state;
             }
 

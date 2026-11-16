@@ -6,15 +6,15 @@ using UnityEngine.SceneManagement;
 
 public static class AtmosphereAssetBuilder
 {
-    private const string TextureRoot = "Assets/Textures/Space Skybox Pack/shine";
-    private const string SkyboxMaterialPath = "Assets/Materials/Skyboxes/M_SpaceSkybox_UT99.mat";
+    private const string TextureRoot = "Assets/Art/Textures/Space Skybox Pack/shine";
+    private const string SkyboxMaterialPath = "Assets/Art/Materials/Skyboxes/M_SpaceSkybox_UT99.mat";
     private const string ProfilePath = "Assets/Settings/Environment/UT99SpaceAtmosphere.asset";
     private const string PrefabPath = "Assets/Prefabs/Environment/PF_UT99SpaceAtmosphere.prefab";
 
     [MenuItem("GAUTNLET/Environment/Build UT99 Space Atmosphere Assets")]
     public static void BuildAssets()
     {
-        EnsureAssetFolder("Assets/Materials/Skyboxes");
+        EnsureAssetFolder("Assets/Art/Materials/Skyboxes");
         EnsureAssetFolder("Assets/Settings/Environment");
         EnsureAssetFolder("Assets/Prefabs/Environment");
 
@@ -47,15 +47,15 @@ public static class AtmosphereAssetBuilder
 
         string[] scenePaths =
         {
-            "Assets/Scenes/Level1.unity",
-            "Assets/Scenes/Map1.unity",
-            "Assets/Scenes/Map2.unity",
-            "Assets/Scenes/Map3.unity",
+            "Assets/Scenes/Dev/Level1.unity",
+            "Assets/Scenes/Maps/Map1.unity",
+            "Assets/Scenes/Maps/Map2.unity",
+            "Assets/Scenes/Maps/Map3.unity",
             "Assets/Scenes/MenuScreen.unity",
-            "Assets/Scenes/NetworkTest.unity",
-            "Assets/Scenes/TestLevel1.unity",
-            "Assets/Scenes/Tutorial.unity",
-            "Assets/Scenes/UnrealImportLava.unity",
+            "Assets/Scenes/Dev/NetworkTest.unity",
+            "Assets/Scenes/Dev/TestLevel1.unity",
+            "Assets/Scenes/Maps/Tutorial.unity",
+            "Assets/Scenes/Dev/UnrealImportLava.unity",
         };
 
         AtmosphereProfile profile = AssetDatabase.LoadAssetAtPath<AtmosphereProfile>(ProfilePath);

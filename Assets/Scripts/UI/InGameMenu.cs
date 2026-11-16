@@ -1,5 +1,5 @@
-using FishNet;
 using FishNet.Managing;
+using GAUNTLET.Networking;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -18,9 +18,6 @@ namespace GAUNTLET.UI
         [Header("Input")]
         [SerializeField] private KeyCode toggleKey = KeyCode.Escape;
 
-        [Header("Scenes")]
-        [SerializeField] private string mainMenuSceneName = "MenuScreen";
-
         [Header("Appearance")]
         [SerializeField] private Color overlayColor = new Color(0f, 0f, 0f, 0.72f);
         [SerializeField] private Color panelColor = new Color(0.055f, 0.055f, 0.065f, 0.96f);
@@ -33,6 +30,7 @@ namespace GAUNTLET.UI
 
         private GameObject root;
         private Button resumeButton;
+        private Button mainMenuButton;
         private bool isOpen;
         private bool isReturningToMenu;
 
@@ -81,7 +79,7 @@ namespace GAUNTLET.UI
             if (isReturningToMenu)
                 return;
 
-            if (Input.GetKeyDown(toggleKey) && CanOpenInCurrentScene())
+            if (Input.GetKeyDown(toggleKey))
                 SetOpen(!isOpen);
         }
 
@@ -112,7 +110,7 @@ namespace GAUNTLET.UI
             isReturningToMenu = true;
             CloseForExit();
             StopNetworkConnections();
-            SceneManager.LoadScene(mainMenuSceneName);
+            SceneManager.LoadScene(GameSession.MenuSceneName);
         }
 
         public void QuitGame()
@@ -130,18 +128,10 @@ namespace GAUNTLET.UI
         {
             isReturningToMenu = false;
 
-            if (scene.name == mainMenuSceneName)
+            if (scene.name == GameSession.MenuSceneName)
                 CloseForExit();
             else
                 ApplyCursorForCurrentState();
-        }
-
-        private bool CanOpenInCurrentScene()
-        {
-            Scene activeScene = SceneManager.GetActiveScene();
-            return activeScene.IsValid()
-                && activeScene.isLoaded
-                && activeScene.name != mainMenuSceneName;
         }
 
         private void SetOpen(bool open)
@@ -161,6 +151,11 @@ namespace GAUNTLET.UI
 
             if (open)
             {
+                // Clicks need the EventSystem, whatever the scene did or did not bring.
+                SingleEventSystemGuard.Ensure();
+                // From the main menu there is nowhere to return to; the overlay is Resume and Quit.
+                if (mainMenuButton != null)
+                    mainMenuButton.gameObject.SetActive(!IsMainMenuActive());
                 ApplyMenuCursor();
                 SelectButton(resumeButton);
             }
@@ -195,7 +190,7 @@ namespace GAUNTLET.UI
             Scene activeScene = SceneManager.GetActiveScene();
             return activeScene.IsValid()
                 && activeScene.isLoaded
-                && activeScene.name == mainMenuSceneName;
+                && activeScene.name == GameSession.MenuSceneName;
         }
 
         private void CloseForExit()
@@ -210,7 +205,7 @@ namespace GAUNTLET.UI
 
         private void StopNetworkConnections()
         {
-            NetworkManager networkManager = InstanceFinder.NetworkManager;
+            NetworkManager networkManager = FindFirstObjectByType<NetworkManager>();
             if (networkManager == null)
                 return;
 
@@ -261,7 +256,7 @@ namespace GAUNTLET.UI
 
             Transform buttonStack = CreateButtonStack(panel.transform);
             resumeButton = CreateButton(buttonStack, "Resume", ResumeGame);
-            CreateButton(buttonStack, "Main Menu", ReturnToMainMenu);
+            mainMenuButton = CreateButton(buttonStack, "Main Menu", ReturnToMainMenu);
             CreateButton(buttonStack, "Quit Game", QuitGame);
         }
 

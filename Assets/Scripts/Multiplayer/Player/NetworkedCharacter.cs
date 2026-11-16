@@ -25,7 +25,6 @@ namespace Fragsurf.Movement {
 
         [Header("Camera Ownership")]
         [SerializeField] private bool _enforceCameraOwnershipInvariant = true;
-        [SerializeField] private bool _enforceVirtualCameraOwnershipInvariant = true;
 
         [Header("Combat/Health")]
         [SerializeField] private int _maxHealth = 3;
@@ -59,7 +58,6 @@ namespace Fragsurf.Movement {
         internal RollbackManager RollbackManager => _rollback;
         internal PlayerAiming PlayerAiming => _playerAiming;
         internal bool EnforceCameraOwnershipInvariant => _enforceCameraOwnershipInvariant;
-        internal bool EnforceVirtualCameraOwnershipInvariant => _enforceVirtualCameraOwnershipInvariant;
         internal bool HasEnabledInputCollector => _inputCollector != null && _inputCollector.enabled;
         internal bool HasResolvedLocalConnection => Owner != null && Owner.IsValid && LocalConnection != null && LocalConnection.IsValid;
         internal TimeManager NetworkTimeManager => TimeManager;
@@ -318,13 +316,11 @@ namespace Fragsurf.Movement {
             yaw = transform.eulerAngles.y;
             pitch = 0f;
 
-            Transform yawTransform = (_playerAiming != null && _playerAiming.bodyTransform != null)
-                ? _playerAiming.bodyTransform
-                : transform;
-            yaw = yawTransform.eulerAngles.y;
-
-            if (_character != null && _character.viewTransform != null)
-                pitch = NormalizeSignedAngle(_character.viewTransform.eulerAngles.x);
+            // PlayerAiming owns the look angles; the camera transform is presentation only.
+            if (_playerAiming != null) {
+                yaw = _playerAiming.bodyTransform != null ? _playerAiming.bodyTransform.eulerAngles.y : _playerAiming.Yaw;
+                pitch = _playerAiming.Pitch;
+            }
 
             return true;
         }
@@ -584,15 +580,13 @@ namespace Fragsurf.Movement {
             transform.SetPositionAndRotation(position, rotation);
 
             float yaw = rotation.eulerAngles.y;
-            float pitch = 0f;
+            // A respawn turns the player to the spawn yaw but keeps where they were looking vertically.
+            float pitch = _playerAiming != null ? _playerAiming.Pitch : 0f;
 
             if (_character != null) {
                 MoveData state = _character.BuildRespawnState(position, yaw, 0f);
                 _character.LoadState(state);
                 _rollback?.Initialize(_character);
-
-                if (_character.viewTransform != null)
-                    pitch = NormalizeSignedAngle(_character.viewTransform.eulerAngles.x);
             }
 
             ApplyLookRotation(yaw, pitch);
@@ -601,24 +595,24 @@ namespace Fragsurf.Movement {
         }
 
         private void ApplyLookRotation(float yaw, float pitch) {
-            ApplyBodyYaw(yaw);
-
-            if (_character != null && _character.viewTransform != null) {
-                Vector3 viewEuler = _character.viewTransform.eulerAngles;
-                viewEuler.x = pitch;
-                viewEuler.y = yaw;
-                _character.viewTransform.eulerAngles = viewEuler;
+            // Goes through PlayerAiming so its angles, the body yaw and the camera all agree.
+            if (_playerAiming != null && _playerAiming.bodyTransform != null) {
+                _playerAiming.SetLook(yaw, pitch);
+                return;
             }
+
+            ApplyBodyYaw(yaw);
         }
 
         private void ApplyBodyYaw(float yaw) {
-            Transform yawTransform = (_playerAiming != null && _playerAiming.bodyTransform != null)
-                ? _playerAiming.bodyTransform
-                : transform;
+            if (_playerAiming != null && _playerAiming.bodyTransform != null) {
+                _playerAiming.SetLook(yaw, _playerAiming.Pitch);
+                return;
+            }
 
-            Vector3 bodyEuler = yawTransform.eulerAngles;
+            Vector3 bodyEuler = transform.eulerAngles;
             bodyEuler.y = yaw;
-            yawTransform.eulerAngles = bodyEuler;
+            transform.eulerAngles = bodyEuler;
         }
 
         private bool HasLocalAuthority() {

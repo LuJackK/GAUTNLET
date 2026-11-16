@@ -113,6 +113,8 @@ namespace Fragsurf.Movement {
         public Vector2 slopeFriction = new Vector2(0.15f, 0.15f);
         [Tooltip("m_flFrictionUphillMinSlope / MaxSlope going uphill.")]
         public Vector2 slopeUphillFriction = new Vector2(1f, 1.5f);
+        [Tooltip("Scale on the input wish speed while sliding uphill. 1 is Deadlock: holding forward holds crouch speed, which is above the sustain speed, so the slide never ends. 0 lets uphill friction end it; input against the motion still brakes.")]
+        public float slideUphillInputScale = 1f;
 
         [Tooltip("Slide steering: velocity turns toward the input direction at up to this rate, degrees per second (m_flTurnSpeed 90). Decoded; capture test pending.")]
         public float slideTurnSpeed = 90f;
@@ -181,7 +183,9 @@ namespace Fragsurf.Movement {
         public float mantleHorizontalDistance = 36f * Unit;
         [Tooltip("Time for the horizontal part, s (0.2 s rounded to 13 ticks, measured).")]
         public float mantleHorizontalTime = 13f / 64f;
-        [Tooltip("m_flAutoMantlePushTime, s: pushing into a ledge this long starts the mantle.")]
+        [Tooltip("Off is Deadlock: pushing into a ledge for mantlePushTime mantles on its own. On, a mantle starts only while jump is held, with no push time, and takes that jump press: a ledge in range is mantled instead of a ground, wall or air jump.")]
+        public bool mantleRequiresJump = false;
+        [Tooltip("m_flAutoMantlePushTime, s: pushing into a ledge this long starts the mantle. Not used while mantleRequiresJump is on.")]
         public float mantlePushTime = 0.06f;
         [Tooltip("m_flAutoMantleBlockedMaxSpeed, m/s (60 u/s): pushing counts while speed toward the wall is below this.")]
         public float mantleBlockedMaxSpeed = 60f * Unit;

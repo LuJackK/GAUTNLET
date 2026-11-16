@@ -90,13 +90,10 @@ namespace Fragsurf.Movement {
                     }
 
                     if (state.parryStartedThisFrame) {
-                        Debug.Log($"[CharacterRenderer] Parry VFX requested. frame={state.frame}, parryTimer={state.parryTimer:0.000}, isParrying={state.isParrying}, isNewTick={isNewTick}", this);
                         vfxController.OnParry(state.parryTimer);
                     }
 
-                    if (state.moveType == MoveType.HeavyMelee && prevState.moveType != MoveType.HeavyMelee) {
-                        vfxController.OnMeleeStart();
-                    } else if (state.moveType != MoveType.HeavyMelee && prevState.moveType == MoveType.HeavyMelee) {
+                    if (state.moveType != MoveType.HeavyMelee && prevState.moveType == MoveType.HeavyMelee) {
                         vfxController.OnMeleeEnd();
                     }
                 }

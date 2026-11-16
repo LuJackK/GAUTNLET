@@ -247,6 +247,19 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(191.1f * U, Speed, 1f * U);
         }
 
+        [Test]
+        public void MantleWithJumpRequiredWaitsForHeldJumpAndTakesThePress() {
+            // Not Deadlock: with mantleRequiresJump, pushing alone never mantles; held jump does, at once.
+            _config.deadlock.mantleRequiresJump = true;
+            LedgeAhead(66f * U);
+            for (int i = 0; i < 20; i++) Tick();
+            Assert.IsFalse(S.mantling, "pushing into the ledge without jump does not mantle");
+            S.wishJump = S.wishJumpDown = true;
+            Tick();
+            Assert.IsTrue(S.mantling, "holding jump in range starts the mantle");
+            Assert.AreEqual(Vector3.zero, S.velocity, "the press mantles instead of jumping");
+        }
+
         private void DashThenJumpAt(int ticks) {
             S.verticalAxis = 1f;
             S.wishDash = true;

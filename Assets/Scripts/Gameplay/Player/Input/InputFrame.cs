@@ -23,6 +23,9 @@ namespace Fragsurf.Movement {
         public const byte BTN_MELEE  = 1 << 2;
         public const byte BTN_CROUCH = 1 << 3;
         public const byte BTN_BLOCK  = 1 << 4;
+        // Experimental abilities.
+        public const byte BTN_ROCKET = 1 << 5;
+        public const byte BTN_SLAM   = 1 << 6;
 
         public bool HasButton(byte btn)    => (buttons & btn) != 0;
         public bool IsJustPressed(byte btn)=> (justPressed & btn) != 0;

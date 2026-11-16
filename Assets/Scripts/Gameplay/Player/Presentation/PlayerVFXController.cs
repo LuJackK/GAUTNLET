@@ -3,6 +3,9 @@ using System.Collections.Generic;
 
 namespace Fragsurf.Movement {
 
+    // TODO(vfx): move the event-to-prefab mapping into a ScriptableObject cue table (event, prefab,
+    // attach point, offset) once there is a second character or skin set. With one character the
+    // prefab fields below are enough. See "Deferred VFX work" in Gameplay/AGENTS.md.
     public class PlayerVFXController : MonoBehaviour {
 
         [System.Flags]
@@ -27,11 +30,6 @@ namespace Fragsurf.Movement {
         [Range(0f, 1f)]
         [SerializeField] private float slideTrailMidAlpha = 0.1f;
 
-        [Header("Dash Burst Settings")]
-        [SerializeField] private ParticleSystem dashBurstPrefab;
-        [SerializeField] private int dashBurstCount = 20;
-        private List<ParticleSystem> dashPool = new List<ParticleSystem>();
-
         [Header("Dash Line Settings")]
         [SerializeField] private bool spawnDashLines = true;
         [SerializeField] private Material dashLineMaterial;
@@ -45,19 +43,12 @@ namespace Fragsurf.Movement {
         [SerializeField] private float dashLineSideSpread = 0.75f;
         [SerializeField] private float dashLineVerticalSpread = 0.4f;
         private readonly List<DashLineEffect> dashLinePool = new List<DashLineEffect>();
-        private Material _defaultDashLineMaterial;
         private bool _warnedMissingDashLineMaterial;
 
         [Header("Cloud Poof Settings")]
         [SerializeField] private CloudPoofEffect cloudPoofPrefab;
-        [SerializeField] private float dashPoofBehindDistance = 0.9f;
         [SerializeField] private float jumpPoofUnderDistance = 0.8f;
         private readonly List<CloudPoofEffect> cloudPoofPool = new List<CloudPoofEffect>();
-
-        [Header("Double Jump Settings")]
-        [SerializeField] private ParticleSystem doubleJumpPrefab;
-        [SerializeField] private int doubleJumpBurstCount = 15;
-        private List<ParticleSystem> jumpPool = new List<ParticleSystem>();
 
         [Header("Melee Fire Settings")]
         [SerializeField] private ParticleSystem meleeFireParticles;
@@ -90,7 +81,7 @@ namespace Fragsurf.Movement {
         private MoveData.MeleeState _meleePlasmaCurrentState = MoveData.MeleeState.None;
 
         [Header("Parry Shield Settings")]
-        [SerializeField] private bool logParryShieldDebug = true;
+        [SerializeField] private bool logParryShieldDebug;
         [Tooltip("Prefab spawned when the parry window starts. It can be any GameObject with Renderer components.")]
         [SerializeField] private GameObject parryShieldPrefab;
         [SerializeField] private bool parryShieldFollowPlayer = true;
@@ -207,10 +198,6 @@ namespace Fragsurf.Movement {
             slideTrailRenderer.colorGradient = gradient;
         }
 
-        public void OnMeleeStart() {
-            // Melee fire is now state-driven by UpdateMeleeFire and only plays while lunging.
-        }
-
         public void OnMeleeEnd() {
             StopMeleeFire();
             EndMeleePlasma(false);
@@ -268,33 +255,15 @@ namespace Fragsurf.Movement {
                 flatDashDirection = Vector3.forward;
             flatDashDirection.Normalize();
 
-            Vector3 spawnPos = GetLowerVfxPosition() - flatDashDirection * dashPoofBehindDistance;
-            Quaternion spawnRotation = Quaternion.LookRotation(-flatDashDirection, Vector3.up) * Quaternion.Euler(90f, 0f, 0f);
-
-            if (dashBurstPrefab != null) {
-                ParticleSystem ps = GetFromPool(dashPool, dashBurstPrefab);
-                ps.transform.position = spawnPos;
-                ps.transform.rotation = spawnRotation;
-                ps.Emit(dashBurstCount);
-            }
-
             SpawnDashLines(GetFlatMomentumDirection(flatDashDirection));
         }
 
         public void OnDoubleJump() {
-            Vector3 spawnPos = GetPlayerRootPosition() + Vector3.down * jumpPoofUnderDistance;
-            Quaternion spawnRotation = Quaternion.identity;
-
-            if (cloudPoofPrefab != null) {
-                GetCloudPoofFromPool().Play(spawnPos, spawnRotation);
+            if (cloudPoofPrefab == null)
                 return;
-            }
 
-            if (doubleJumpPrefab != null) {
-                ParticleSystem ps = GetFromPool(jumpPool, doubleJumpPrefab);
-                ps.transform.position = spawnPos;
-                ps.Emit(doubleJumpBurstCount);
-            }
+            Vector3 spawnPos = GetPlayerRootPosition() + Vector3.down * jumpPoofUnderDistance;
+            GetCloudPoofFromPool().Play(spawnPos, Quaternion.identity);
         }
 
         public void OnParry(float activeDuration) {
@@ -509,16 +478,6 @@ namespace Fragsurf.Movement {
             return GetPresentationForward();
         }
 
-        private Vector3 GetLowerVfxPosition() {
-            if (surfCharacter != null && surfCharacter.lowerVfxSpawnPoint != null)
-                return surfCharacter.lowerVfxSpawnPoint.position;
-
-            if (surfCharacter != null)
-                return surfCharacter.transform.position;
-
-            return transform.position;
-        }
-
         private Vector3 GetPlayerRootPosition() {
             if (surfCharacter != null)
                 return surfCharacter.transform.position;
@@ -545,10 +504,21 @@ namespace Fragsurf.Movement {
             return newPs;
         }
 
+        // TODO(vfx): replace the pooled LineRenderers with one stretched-billboard Particle System
+        // prefab. This method keeps deciding count, spread and direction from momentum and passes
+        // them to Emit; width, colour and fade move into the prefab, and DashLineEffect goes away.
         private void SpawnDashLines(Vector3 dashDirection) {
             int lineCount = Random.Range(Mathf.Min(dashLineCountRange.x, dashLineCountRange.y), Mathf.Max(dashLineCountRange.x, dashLineCountRange.y) + 1);
             if (!spawnDashLines || lineCount <= 0)
                 return;
+
+            if (dashLineMaterial == null) {
+                if (!_warnedMissingDashLineMaterial) {
+                    _warnedMissingDashLineMaterial = true;
+                    Debug.LogWarning("[PlayerVFXController] Dash lines are skipped because Dash Line Material is not assigned.", this);
+                }
+                return;
+            }
 
             Vector3 right = Vector3.Cross(Vector3.up, dashDirection).normalized;
             if (right.sqrMagnitude < 0.001f)
@@ -587,11 +557,7 @@ namespace Fragsurf.Movement {
             lineObject.transform.SetParent(transform);
 
             LineRenderer lineRenderer = lineObject.AddComponent<LineRenderer>();
-            lineRenderer.sharedMaterial = dashLineMaterial != null ? dashLineMaterial : GetDefaultDashLineMaterial();
-            if (lineRenderer.sharedMaterial == null && !_warnedMissingDashLineMaterial) {
-                _warnedMissingDashLineMaterial = true;
-                Debug.LogWarning("[PlayerVFXController] Dash lines need a material, but no compatible fallback shader was found. Assign Dash Line Material in the inspector.", this);
-            }
+            lineRenderer.sharedMaterial = dashLineMaterial;
             lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lineRenderer.receiveShadows = false;
             lineRenderer.sortingOrder = 20;
@@ -600,45 +566,6 @@ namespace Fragsurf.Movement {
             lineObject.SetActive(false);
             dashLinePool.Add(dashLine);
             return dashLine;
-        }
-
-        private Material GetDefaultDashLineMaterial() {
-            if (_defaultDashLineMaterial != null)
-                return _defaultDashLineMaterial;
-
-            Shader shader =
-                Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                ?? Shader.Find("Sprites/Default")
-                ?? Shader.Find("Legacy Shaders/Particles/Alpha Blended")
-                ?? Shader.Find("Universal Render Pipeline/Unlit");
-
-            _defaultDashLineMaterial = shader != null ? new Material(shader) : null;
-            ConfigureDashLineMaterial(_defaultDashLineMaterial);
-            return _defaultDashLineMaterial;
-        }
-
-        private static void ConfigureDashLineMaterial(Material material) {
-            if (material == null)
-                return;
-
-            if (material.HasProperty("_Surface"))
-                material.SetFloat("_Surface", 1f);
-
-            if (material.HasProperty("_Blend"))
-                material.SetFloat("_Blend", 0f);
-
-            if (material.HasProperty("_SrcBlend"))
-                material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-
-            if (material.HasProperty("_DstBlend"))
-                material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-
-            if (material.HasProperty("_ZWrite"))
-                material.SetFloat("_ZWrite", 0f);
-
-            material.EnableKeyword("_ALPHABLEND_ON");
-            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
         }
 
         private CloudPoofEffect GetCloudPoofFromPool() {

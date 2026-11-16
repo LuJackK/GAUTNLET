@@ -112,6 +112,8 @@ namespace Fragsurf.Movement {
 
         // B-MNT-01: pushing into a wall with a ledge on top starts a mantle. Pushing counts while
         // speed toward the wall is below the blocked speed; the ledge is checked once pushed long enough.
+        // With mantleRequiresJump (not Deadlock) held jump replaces the push time. This runs before the
+        // jumps, so the press that starts a mantle does not also jump.
         private static bool TryStartDeadlockMantle(ISurfControllable surfer, DeadlockMovementConfig d, Vector3 wish, float dt) {
             MoveData s = surfer.moveData;
             Vector3 input = Planar(wish);
@@ -126,7 +128,7 @@ namespace Fragsurf.Movement {
                 return false;
             }
             s.mantlePushTimer += dt;
-            if (s.mantlePushTimer < d.mantlePushTime) return false;
+            if (d.mantleRequiresJump ? !s.wishJump : s.mantlePushTimer < d.mantlePushTime) return false;
 
             // Drop the hull onto the ledge from the highest mantle height above the feet.
             float maxHeight = s.grounded ? d.mantleMaxGroundHeight : MaxMantleHeight(d);

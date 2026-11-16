@@ -23,8 +23,8 @@ All in `Assets/Scripts/Gameplay/Player/Movement/`.
 
 1. Advance timers and stamina.
 2. Find ground; refresh the late-jump window.
-3. Walking: wall detection and mantle, then dash, then jumps (dash-jump, ground or late jump, wall jump, air jump), then ground movement (slide or friction and acceleration) or air movement.
-4. Heavy melee replaces step 3: no dash or slide; drag on the ground and bounded steering while charging or recovering; the lunge keeps its velocity. A charge hovers.
+3. Walking: wall detection and mantle (with `mantleRequiresJump`, as on the player prefab, only while jump is held, and that press does not also jump), then dash, then jumps (dash-jump, ground or late jump, wall jump, air jump), then ground movement (slide or friction and acceleration) or air movement.
+4. Heavy melee replaces step 3: no dash or slide; a charge brakes on the ground and carries its momentum in the air (`heavyMeleeChargeAirDrag`), recovery drags on the ground, and a charge ignores movement input and the camera, so the momentum it started with carries. In recovery, input accelerates the character at `heavyMeleeSteerAcceleration` without adding speed beyond the larger of the carried speed and `heavyMeleeMoveSpeed`. The lunge keeps its speed and turns toward the look yaw at `heavyMeleeTurnRate`; the camera is never limited. An airborne charge hovers: gravity is off and vertical speed eases toward `heavyMeleeChargeSinkSpeed`.
 5. Gravity, speed cap, then move and collide.
 
 Melee hits are resolved only on the host, on a fresh tick. Prediction and replay never query live targets; the owner learns of a hit from the reconciled state.
@@ -33,11 +33,40 @@ Melee hits are resolved only on the host, on a fresh tick. Prediction and replay
 
 Ground friction and acceleration, ground jump and late jump, air jump, air strafing and air drag, ground dash, air dash, dash-jump, slide and dash-slide, slope slides, slide steering, wall jump with fatigue, mantle (with mantle-slide and a buffered jump), stamina. Values and their sources are in the tooltips in `DeadlockMovementConfig.cs`.
 
+### Bounce surfaces
+
+`BounceSurface` (`Assets/Scripts/Gameplay/World/`) goes on the GameObject that holds a level collider. A player touching one of its bouncing faces is thrown off along that face's normal: the speed into the surface is replaced by `max(minSpeed, impact × bounciness)`, capped at `maxSpeed`, and motion along the surface is kept. A bounce ends a dash or slide and, with `refreshAirMoves`, gives back the air dash and air jump. Faces further than `faceAngle` from the object's up axis are ordinary geometry, so the sides of a pad stay solid; 180 makes every face bounce (a bumper).
+
+It is applied in two places in `SurfController.cs`: `FindGround` (a pad under the feet launches instead of grounding) and `MoveAndSlide` (a sweep that hits a pad bounces instead of clipping). It adds no `MoveData` state. The component's values are read by the simulation, so they must match on every peer and must not change during a session.
+
+For level design: make the pad stand a little proud of the floor around it. A pad exactly flush with a neighbouring floor shares the ground sweep with it, and which one is hit is arbitrary until the player is fully over the pad. The prefab has no step-up, so a raised pad needs a ramp or a jump to get onto. In the editor, `GAUNTLET > Blockout > Add Bounce Pad` places one and `Make Selection Bouncy` converts selected pieces; the gym has a BOUNCE station.
+
+Not done: there is no bounce event flag, so no sound or effect plays. During a melee charge the hover damps the launch.
+
 Not implemented: down dash, sprint, landing and sprint slide boosts, slide-jump air drag (`Research/DeadlockMovement/TEST_TRIAGE.md`).
+
+## Experimental abilities
+
+Four abilities being tried out before any is committed to. Each has a switch and its values under Movement Config > Experimental (`ExperimentalAbilityConfig.cs`). They are off in code, so the baseline and its tests are unchanged, and on in `Player.prefab`. With `showDebugVisuals` the rocket and each blast radius are drawn as plain spheres and the local player gets a text readout (`AbilityVisuals`); there are no real effects or sounds.
+
+| Ability | Input | What it does |
+|---|---|---|
+| Rocket | E or right mouse | A slow projectile along the look direction. It explodes on world geometry, on a player, or when `lifetime` ends. The blast pushes whoever fired it (`selfKnockback`, so it can be used to rocket jump) and pushes and damages other players. One in flight at a time; `gravity` above zero lobs it. |
+| Slam | R, hold and release | Charges like the punch (hover; a hop first when started on the ground), then dives forward and down at the camera pitch held inside `diveAngle`. The dive turns toward the camera at `turnRate` but stays within `redirectAngle` of the direction it started in. Landing sends out a shockwave. Shares the punch's cooldown timer. |
+| Charge punch | Q (changes the punch) | Lunge distance runs from `distance.x` at the shortest charge to `distance.y` at full charge. `speedShare` sets whether the difference is in speed or in duration. |
+| Jetpack | hold Space in the air | Starts once jump has stayed held for `holdDelay` after a jump, once per airtime, and lasts `duration`. While it lasts a jump press thrusts instead of air jumping; after it runs out the air jump works again. A tapped jump followed by a press is still an ordinary air jump. |
+
+How they fit the simulation:
+
+- The slam reuses the melee state machine with `MoveData.meleeKind = Slam`. Its movement is in `SurfController.Abilities.cs`, its charge and dive in `SurfCharacter.Abilities.cs`.
+- The rocket is part of its firer's `MoveData` (`rocketActive`, `rocketPosition`, `rocketVelocity`, `rocketTimer`), stepped in `SimulationTick` with a sphere cast against world geometry. It is predicted and replayed with the player, and so is the push on the firer.
+- What a blast does to other players (damage through `Hurtbox.TakeHit`, knockback through `SurfCharacter.ApplyKnockback`) happens only on the host, on a fresh tick, like a melee hit. Each one costs the players it hits a correction. A rocket only collides with players on the host, so a direct hit is also a correction for the firer.
+- Blasts ignore walls: there is no line-of-sight check.
+- The rocket leaves from the middle of the player, not from the camera, so at close range it does not land exactly on the crosshair.
 
 ## Tuning for feel
 
-- Tune on `Assets/Prefabs/Player 1.prefab`: SurfCharacter > Movement Config. Movement values are under **Deadlock**, in metres and seconds (1 Deadlock unit = 0.0254 m).
+- Tune on `Assets/Prefabs/Player/Player.prefab`: SurfCharacter > Movement Config. Movement values are under **Deadlock**, in metres and seconds (1 Deadlock unit = 0.0254 m).
 - Leave the code defaults alone. They are the Deadlock baseline, and `DeadlockMovementTests` pins them, so tuning on the prefab never breaks a test and the baseline stays available to compare against.
 - The prefab already differs from the baseline in places (for example `autoBhop` off, `doubleJumpDelay` 0.05, `staminaRegenDelay` 0.1).
 - Config is fixed for a session and must be identical on every peer. The capture tool refuses to pair builds whose configuration differs.

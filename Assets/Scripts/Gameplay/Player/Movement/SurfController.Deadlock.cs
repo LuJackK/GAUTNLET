@@ -13,6 +13,8 @@ namespace Fragsurf.Movement {
             MoveData s = surfer.moveData;
             DeadlockMovementConfig d = config.deadlock;
             bool melee = s.moveType == MoveType.HeavyMelee;
+            bool slam = melee && s.meleeKind == MoveData.MeleeKind.Slam;
+            ExperimentalAbilityConfig abilities = config.experimental;
             // A charge started during a mantle abandons the mantle path.
             if (melee) s.mantling = s.mantleJumpBuffered = false;
 
@@ -42,6 +44,8 @@ namespace Fragsurf.Movement {
                 wasGrounded = true;
             }
             Vector3 normal = s.mantling ? Vector3.up : FindGround(surfer, config);
+            // A slam dive that reaches walkable ground lands on this tick.
+            if (slam && s.meleeState == MoveData.MeleeState.Lunging && s.grounded) LandSlam(s, abilities.slam);
             // B-JMP-03: the late-jump window is refreshed by walkable ground.
             s.coyoteTimer = s.grounded ? Mathf.Max(0f, d.lateJumpWindow)
                 : Mathf.Max(0f, Mathf.Min(s.coyoteTimer, Mathf.Max(0f, d.lateJumpWindow)) - dt);
@@ -89,6 +93,7 @@ namespace Fragsurf.Movement {
                         }
                         // B-GND-02: crouched (and sliding) wish speed is the crouch speed (B-GND-04).
                         float wishSpeed = (s.crouching || s.sliding ? d.crouchSpeed * s.walkFactor : moveSpeed);
+                        if (s.sliding && uphill) wishSpeed *= d.slideUphillInputScale;
                         DeadlockAccelerate(ref planar, wish, wishSpeed, d, s.surfaceFriction, dt);
                     }
                     s.velocity = planar;
@@ -115,10 +120,17 @@ namespace Fragsurf.Movement {
                 MoveHeavyMelee(s, config, wish, dt);
             }
 
-            // B-AIR-01: gravity is off during an air dash and a mantle. A melee charge hovers,
-            // including when entered during a fall.
+            // B-AIR-01: gravity is off during an air dash and a mantle. A melee charge hovers:
+            // in the air its vertical speed eases toward a slow sink instead of falling.
+            // A slam dive sets its whole velocity, and jetpack thrust replaces gravity.
+            bool thrusting = UpdateJetpack(s, abilities.jetpack, dt);
             if (melee && s.meleeState == MoveData.MeleeState.Charging)
-                s.velocity.y = 0f;
+                s.velocity.y = s.grounded ? 0f : slam
+                    ? ChargeHoverSpeed(s.velocity.y, abilities.slam.chargeSinkSpeed, abilities.slam.chargeHoverDamping, dt)
+                    : ChargeHoverSpeed(s.velocity.y, config.heavyMeleeChargeSinkSpeed, config.heavyMeleeChargeHoverDamping, dt);
+            else if (slam && s.meleeState == MoveData.MeleeState.Lunging) { }
+            else if (thrusting && s.velocity.y <= abilities.jetpack.maxRiseSpeed)
+                s.velocity.y = Mathf.Min(abilities.jetpack.maxRiseSpeed, s.velocity.y + Mathf.Max(0f, abilities.jetpack.acceleration) * dt);
             else if (!s.grounded && !(s.isDashing && s.airDashing) && !s.mantling)
                 s.velocity.y -= d.gravity * s.gravityFactor * dt;
             Vector3 capped = Vector3.ClampMagnitude(Planar(s.velocity), config.maxVelocity);
@@ -212,7 +224,8 @@ namespace Fragsurf.Movement {
                 return;
             }
             if (s.wishJumpDown && TryDeadlockWallJump(surfer, config, facing)) return;
-            if (!s.grounded && s.wishJumpDown && Mathf.Max(1, s.jumpCount) < config.maxJumps &&
+            // While the jetpack lasts, a jump press thrusts instead of air jumping.
+            if (!s.grounded && s.wishJumpDown && s.jetpackTimer <= 0f && Mathf.Max(1, s.jumpCount) < config.maxJumps &&
                 s.jumpTimer >= config.doubleJumpDelay && s.stamina >= d.airJumpCost) {
                 // B-JMP-02: set vertical speed; add horizontal speed along input, capped.
                 LeaveSlide(s);

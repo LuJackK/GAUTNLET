@@ -19,6 +19,8 @@ namespace Fragsurf.Movement {
         ///// Types /////
 
         public enum MeleeState { None, Charging, Lunging, Recovery }
+        // Which attack the melee state machine is running. Slam is experimental.
+        public enum MeleeKind { Heavy, Slam }
 
         ///// Fields /////
 
@@ -129,6 +131,23 @@ namespace Fragsurf.Movement {
         public float parryTimer = 0f;
         public float parryCooldownTimer = 0f;
         public int lastConsumedParryPressFrame = -1;
+
+        // Experimental abilities (ExperimentalAbilityConfig).
+        // The attack in progress, how long its lunge lasts, and the velocity a slam dive started with.
+        public MeleeKind meleeKind = MeleeKind.Heavy;
+        public float meleeLungeDuration = 0f;
+        public Vector3 slamVelocity = Vector3.zero;
+        // Jetpack: time left once started, and whether this airtime has used it.
+        public float jetpackTimer = 0f;
+        public bool jetpackUsed = false;
+        // The rocket in flight. It is part of its firer's state, so it is predicted and replayed
+        // with them. After the explosion rocketPosition stays where it went off.
+        public bool rocketActive = false;
+        public Vector3 rocketPosition = Vector3.zero;
+        public Vector3 rocketVelocity = Vector3.zero;
+        public float rocketTimer = 0f;
+        public float rocketCooldownTimer = 0f;
+
         // One-frame events for animation/VFX
         public bool dashStartedThisFrame = false;
         public bool doubleJumpedThisFrame = false;

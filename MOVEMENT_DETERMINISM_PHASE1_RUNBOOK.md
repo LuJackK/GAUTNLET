@@ -4,7 +4,7 @@ Companion to `MOVEMENT_DETERMINISM_PLAN.md`, step 1. No code changes. Everything
 
 ## 0. Before building
 
-- `Assets/Prefabs/Player 1.prefab` has uncommitted changes. The build stamp records `sourceDirty`. Commit or revert it first (or accept a dirty flag in every bundle).
+- `Assets/Prefabs/Player/Player.prefab` has uncommitted changes. The build stamp records `sourceDirty`. Commit or revert it first (or accept a dirty flag in every bundle).
 - Do not change anything between building and the last capture. Pairing refuses to start if the two builds differ.
 
 ## 1. Build once, copy the whole folder

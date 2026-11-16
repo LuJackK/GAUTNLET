@@ -96,6 +96,16 @@ namespace Fragsurf.Movement {
         public int parryTimer;
         public int parryCooldownTimer;
         public int lastConsumedParryPressFrame;
+        public int meleeKind;
+        public int meleeLungeDuration;
+        public TraceVector slamVelocity;
+        public int jetpackTimer;
+        public bool jetpackUsed;
+        public bool rocketActive;
+        public TraceVector rocketPosition;
+        public TraceVector rocketVelocity;
+        public int rocketTimer;
+        public int rocketCooldownTimer;
         public bool dashStartedThisFrame;
         public bool doubleJumpedThisFrame;
         public bool meleeHitThisFrame;
@@ -187,6 +197,16 @@ namespace Fragsurf.Movement {
             parryTimer = Bits(s.parryTimer),
             parryCooldownTimer = Bits(s.parryCooldownTimer),
             lastConsumedParryPressFrame = s.lastConsumedParryPressFrame,
+            meleeKind = (int)s.meleeKind,
+            meleeLungeDuration = Bits(s.meleeLungeDuration),
+            slamVelocity = TraceVector.Copy(s.slamVelocity),
+            jetpackTimer = Bits(s.jetpackTimer),
+            jetpackUsed = s.jetpackUsed,
+            rocketActive = s.rocketActive,
+            rocketPosition = TraceVector.Copy(s.rocketPosition),
+            rocketVelocity = TraceVector.Copy(s.rocketVelocity),
+            rocketTimer = Bits(s.rocketTimer),
+            rocketCooldownTimer = Bits(s.rocketCooldownTimer),
             dashStartedThisFrame = s.dashStartedThisFrame,
             doubleJumpedThisFrame = s.doubleJumpedThisFrame,
             meleeHitThisFrame = s.meleeHitThisFrame,

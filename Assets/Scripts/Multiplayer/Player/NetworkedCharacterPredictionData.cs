@@ -101,6 +101,17 @@ namespace Fragsurf.Movement {
         public int LastConsumedParryPressFrame;
         public int LastConsumedJumpPressFrame;
         public int LastConsumedDashPressFrame;
+        // Experimental abilities.
+        public byte MeleeKind;
+        public float MeleeLungeDuration;
+        public UnityEngine.Vector3 SlamVelocity;
+        public float JetpackTimer;
+        public byte JetpackUsed;
+        public byte RocketActive;
+        public UnityEngine.Vector3 RocketPosition;
+        public UnityEngine.Vector3 RocketVelocity;
+        public float RocketTimer;
+        public float RocketCooldownTimer;
         private uint _tick;
 
         public NetworkedCharacterReconcileData(int frame) {
