@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b84faed9c3f4888acc7a9b2c4023f0d, type: 3}
+  m_Name: ParryBoostPickup
+  m_EditorClassIdentifier: GAUTNLET.Game::GAUNTLET.Gameplay.Pickups.PickupDefinition
+  pickupId: parry_boost
+  displayName: Parry Boost
+  upgradeKind: 3
+  claimMode: 0
+  pickupPrefab: {fileID: 2986559229036260866, guid: 67299d19531e64d4ebc54ff8a6c8059f, type: 3}
+  effect: {fileID: 11400000, guid: 3bebd2e49aba1b24bad97fa8da8f4289, type: 2}
+  consumeWhenEffectMissing: 1

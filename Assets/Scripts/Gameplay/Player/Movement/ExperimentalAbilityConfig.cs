@@ -121,9 +121,12 @@ namespace Fragsurf.Movement {
 
     // Holding jump in the air thrusts upward for a limited time, once per airtime. While it lasts a
     // new jump press thrusts again instead of air jumping; afterwards the air jump works as usual.
+    // With requiresFuel it is granted by a pickup: MoveData.jetpackFuel is the thrust left in total.
     [System.Serializable]
     public class JetpackConfig {
         public bool enabled = false;
+        [Tooltip("On: the jetpack only works while the player holds fuel from a jetpack pickup, and thrusting burns it. Off: every player has it.")]
+        public bool requiresFuel = false;
         [Tooltip("Seconds the jetpack lasts once it has started.")]
         public float duration = 1.5f;
         [Tooltip("Seconds jump must stay held after a jump before the jetpack starts, so a tap is still an ordinary jump.")]

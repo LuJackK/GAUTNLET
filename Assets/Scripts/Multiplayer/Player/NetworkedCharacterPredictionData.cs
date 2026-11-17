@@ -112,6 +112,15 @@ namespace Fragsurf.Movement {
         public UnityEngine.Vector3 RocketVelocity;
         public float RocketTimer;
         public float RocketCooldownTimer;
+        // Pickup buffs.
+        public float MeleeCooldownBuffTimer;
+        public float ShieldPierceTimer;
+        public float ParryBuffTimer;
+        public int ParryBreakCharges;
+        public float ParryBreakTimer;
+        public int ShieldCharges;
+        public float ShieldTimer;
+        public float JetpackFuel;
         private uint _tick;
 
         public NetworkedCharacterReconcileData(int frame) {

@@ -83,6 +83,8 @@ namespace Fragsurf.Movement {
         [Header("Experimental abilities")]
         [Tooltip("Abilities being tried out. Each is off unless switched on here.")]
         public ExperimentalAbilityConfig experimental = new ExperimentalAbilityConfig();
+        [Tooltip("How strong the buffs from pickups are. How long they last is set on each pickup.")]
+        public PickupBuffConfig pickupBuffs = new PickupBuffConfig();
 
         [Header("Parry")]
         [Tooltip("How long the parry window stays active after pressing parry.")]

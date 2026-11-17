@@ -4,10 +4,13 @@ This folder contains small Unity UI helpers for menus, player HUD readouts, worl
 
 ## Key Scripts
 
-- `MenuController.cs` drives the main menu host/join/tutorial buttons. It gets the `NetworkManager` from `GameSession.EnsureNetworkManager()` (never a scene reference), and uses the Tugboat transport, and FishNet scene loading to start a host/client and load the tutorial scene or the map chosen in `MapSelectScreen`. The join field takes `address` or `address:port`.
+- `MenuController.cs` drives the main menu host/join/tutorial buttons through `GameSession`: Host opens a lobby on the map chosen in `MapSelectScreen`, Join opens `ServerBrowserScreen` (or joins the menu's own address field directly when something is typed in it), Tutorial hosts a private match with no lobby. It hides its canvas while a session is on and shows it again when the client or server stops.
+- `LobbyScreen.cs` is the waiting room, created at startup on its own canvas. It shows itself while this peer is connecting to a session, or is in one whose match has not begun, and hides once the match runs. Everyone sees the roster and rules and can rename themselves and switch team; the host also gets the rule buttons and Start match. It only reads and calls `Lobby`.
+- `ServerBrowserScreen.cs` is the Join screen: LAN games from `LanBrowser`, plus a join-by-address field. It searches only while open and calls back with the chosen address.
+- `MenuUi.cs` builds the pieces those two screens are made of (panels, rows, buttons, input fields) in the in-game menu's look.
 - `MapSelectScreen.cs` lists the hostable maps (display name and scene name, set in the Inspector) and raises `MapSelected`.
 - `InGameMenu.cs` is the Escape overlay. It is created at startup, persists across scenes and builds its own canvas in code. In a match it offers Resume, Main Menu and Quit; in `MenuScreen` only Resume and Quit. While it is open the cursor is free and `LocalInputCollector` and `PlayerAiming` ignore input (`InGameMenu.IsOpen`).
-- `PlayerHealthBillboard.cs` creates and updates a world-space `TextMesh` health label above non-owned players. It subscribes to `NetworkedCharacter.HealthChanged`, hides the label for the owning player, and faces the active camera in `LateUpdate`.
+- `PlayerHealthBillboard.cs` creates and updates a world-space `TextMesh` label above non-owned players: their lobby name and health, in the colour they wear (the team colour in a team game). It subscribes to `NetworkedCharacter.HealthChanged`, hides the label for the owning player, and faces the active camera in `LateUpdate`.
 - `SingleEventSystemGuard.cs` owns the one `EventSystem`: a persistent object created at startup with an `InputSystemUIInputModule`. After every scene load it switches off any EventSystem the scene brought. Scenes do not need one.
 - `Speedometer.cs` defines `VelocityDisplay` and shows `SurfCharacter.moveData.velocity` in a TMP text field. The class/file name mismatch is intentional in the current codebase but can be surprising.
 - `StaminaUI.cs` builds stamina bar instances from a prefab and fills them from `SurfCharacter.moveData.stamina`, `MaxStamina` and `StaminaRegenRate` (base plus pickup upgrades). It also shows melee and parry cooldowns.
@@ -22,7 +25,7 @@ This folder contains small Unity UI helpers for menus, player HUD readouts, worl
 ## Gotchas
 
 - Many references are public or serialized fields expected to be assigned in Unity. Null checks generally fail quietly, so broken Inspector wiring can look like "nothing happens."
-- `MenuController` hides `menuCanvas` immediately after starting host/join flows; scene loading is only done by host/tutorial paths after the server reports started. If the client connection stops while the menu scene is still up (a failed join), the canvas is shown again.
+- `MenuController` hides `menuCanvas` as soon as a host or join starts; the lobby screen covers the gap. If the client connection stops while the menu scene is still up (a failed join, a lobby left or closed), the canvas is shown again.
 - Host and Tutorial refuse to start for a scene that is not in the build's scene list. That list comes from the active build profile (`Assets/Settings/Build Profiles/`), which stores scene paths: moving or renaming a scene means updating the profiles as well as the Build Settings list.
 - `PlayerHealthBillboard.Initialize(...)` must be called by another gameplay script; this component does not discover its character on its own.
 - `StaminaUI` assumes `barContainer` is assigned and that `barPrefab` has either a child named `Fill` with an `Image` or an `Image` on the root.

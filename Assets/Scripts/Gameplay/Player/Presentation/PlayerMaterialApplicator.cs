@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Fragsurf.Movement {
 
     /// <summary>
-    /// Applies the synced lobby join index to this player's visible model parts.
+    /// Dresses this player's visible model parts in a colour of a palette (PlayerMaterialManager).
     /// </summary>
     public class PlayerMaterialApplicator : MonoBehaviour {
 
@@ -30,7 +30,8 @@ namespace Fragsurf.Movement {
         [SerializeField] private bool autoFindNamedRenderers = true;
         [SerializeField] private bool includeInactiveRenderers = true;
 
-        private int _joinIndex = -1;
+        private int _palette;
+        private int _colorIndex = -1;
 
         private void Awake() {
             EnsureRendererGroups();
@@ -40,8 +41,10 @@ namespace Fragsurf.Movement {
             ApplyMaterialSet();
         }
 
-        public void SetLobbyJoinIndex(int joinIndex) {
-            _joinIndex = joinIndex;
+        /// <summary>A negative colour index leaves the model as the prefab has it.</summary>
+        public void SetAppearance(int palette, int colorIndex) {
+            _palette = palette;
+            _colorIndex = colorIndex;
             ApplyMaterialSet();
         }
 
@@ -67,11 +70,11 @@ namespace Fragsurf.Movement {
         }
 
         private void ApplyMaterialSet() {
-            if (_joinIndex < 0)
+            if (_colorIndex < 0)
                 return;
 
             EnsureRendererGroups();
-            if (!TryResolveMaterialSet(_joinIndex, out PlayerMaterialSet materialSet))
+            if (!TryResolveMaterialSet(out PlayerMaterialSet materialSet))
                 return;
 
             ApplyMaterial(helmet, materialSet.helmet);
@@ -84,17 +87,18 @@ namespace Fragsurf.Movement {
             ApplyMaterialToSlot(rocketSlots, 3, materialSet.rocketSlot3);
         }
 
-        private bool TryResolveMaterialSet(int joinIndex, out PlayerMaterialSet materialSet) {
+        private bool TryResolveMaterialSet(out PlayerMaterialSet materialSet) {
             if (PlayerMaterialManager.Instance != null &&
-                PlayerMaterialManager.Instance.TryGetMaterialSetForJoinIndex(joinIndex, out materialSet)) {
+                PlayerMaterialManager.Instance.TryGetMaterialSet(_palette, _colorIndex, out materialSet)) {
                 return true;
             }
 
+            // No manager (a player prefab dropped into a scene by hand): the prefab's own sets.
             materialSet = null;
             if (fallbackMaterialSets == null || fallbackMaterialSets.Length == 0)
                 return false;
 
-            int materialIndex = joinIndex % fallbackMaterialSets.Length;
+            int materialIndex = _colorIndex % fallbackMaterialSets.Length;
             materialSet = fallbackMaterialSets[materialIndex];
             return materialSet != null;
         }

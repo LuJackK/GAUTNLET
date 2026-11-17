@@ -8,6 +8,8 @@ namespace GAUNTLET.Gameplay.Pickups
         [SerializeField] private string pickupId = "pickup";
         [SerializeField] private string displayName = "Pickup";
         [SerializeField] private PickupUpgradeKind upgradeKind = PickupUpgradeKind.Custom;
+        [Tooltip("How a player claims it: by touching it, by punching it, or either.")]
+        [SerializeField] private PickupClaimMode claimMode = PickupClaimMode.TouchOrPunch;
         [SerializeField] private GameObject pickupPrefab;
         [SerializeField] private PickupEffectDefinition effect;
         [SerializeField] private bool consumeWhenEffectMissing = true;
@@ -15,6 +17,7 @@ namespace GAUNTLET.Gameplay.Pickups
         public string PickupId => pickupId;
         public string DisplayName => displayName;
         public PickupUpgradeKind UpgradeKind => upgradeKind;
+        public PickupClaimMode ClaimMode => claimMode;
         public GameObject PickupPrefab => pickupPrefab;
         public PickupEffectDefinition Effect => effect;
 

@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b84faed9c3f4888acc7a9b2c4023f0d, type: 3}
+  m_Name: ShieldPickup
+  m_EditorClassIdentifier: GAUTNLET.Game::GAUNTLET.Gameplay.Pickups.PickupDefinition
+  pickupId: shield
+  displayName: Shield
+  upgradeKind: 3
+  claimMode: 0
+  pickupPrefab: {fileID: 6546235267853467390, guid: 0f9806e39d8982d4db11dfcbe74c0e33, type: 3}
+  effect: {fileID: 11400000, guid: 754513deb9bae7440b10c99d0c534f52, type: 2}
+  consumeWhenEffectMissing: 1

@@ -186,7 +186,15 @@ namespace Fragsurf.Movement {
                 RocketPosition = (state != null) ? state.rocketPosition : Vector3.zero,
                 RocketVelocity = (state != null) ? state.rocketVelocity : Vector3.zero,
                 RocketTimer = (state != null) ? state.rocketTimer : 0f,
-                RocketCooldownTimer = (state != null) ? state.rocketCooldownTimer : 0f
+                RocketCooldownTimer = (state != null) ? state.rocketCooldownTimer : 0f,
+                MeleeCooldownBuffTimer = (state != null) ? state.meleeCooldownBuffTimer : 0f,
+                ShieldPierceTimer = (state != null) ? state.shieldPierceTimer : 0f,
+                ParryBuffTimer = (state != null) ? state.parryBuffTimer : 0f,
+                ParryBreakCharges = (state != null) ? state.parryBreakCharges : 0,
+                ParryBreakTimer = (state != null) ? state.parryBreakTimer : 0f,
+                ShieldCharges = (state != null) ? state.shieldCharges : 0,
+                ShieldTimer = (state != null) ? state.shieldTimer : 0f,
+                JetpackFuel = (state != null) ? state.jetpackFuel : 0f
             };
 
             NetcodeTraceRecorder.Record(_owner, "snapshotBuilt", frame, state, data.LastInput, true, sourceTick: frame);
@@ -372,6 +380,14 @@ namespace Fragsurf.Movement {
             state.rocketVelocity = reconcileData.RocketVelocity;
             state.rocketTimer = reconcileData.RocketTimer;
             state.rocketCooldownTimer = reconcileData.RocketCooldownTimer;
+            state.meleeCooldownBuffTimer = reconcileData.MeleeCooldownBuffTimer;
+            state.shieldPierceTimer = reconcileData.ShieldPierceTimer;
+            state.parryBuffTimer = reconcileData.ParryBuffTimer;
+            state.parryBreakCharges = reconcileData.ParryBreakCharges;
+            state.parryBreakTimer = reconcileData.ParryBreakTimer;
+            state.shieldCharges = reconcileData.ShieldCharges;
+            state.shieldTimer = reconcileData.ShieldTimer;
+            state.jetpackFuel = reconcileData.JetpackFuel;
 
             return state;
         }

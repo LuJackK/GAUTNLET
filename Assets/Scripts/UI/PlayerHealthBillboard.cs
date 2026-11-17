@@ -1,4 +1,5 @@
 using Fragsurf.Movement;
+using GAUNTLET.Networking;
 using UnityEngine;
 
 namespace GAUNTLET.UI
@@ -14,6 +15,7 @@ namespace GAUNTLET.UI
         private Transform _labelRoot;
         private TextMesh _label;
         private Camera _cachedCamera;
+        private Lobby _lobby;
 
         public void Initialize(NetworkedCharacter networkedCharacter, SurfCharacter surfCharacter)
         {
@@ -23,8 +25,7 @@ namespace GAUNTLET.UI
                 return;
             }
 
-            if (_networkedCharacter != null)
-                _networkedCharacter.HealthChanged -= NetworkedCharacter_HealthChanged;
+            Unsubscribe();
 
             _networkedCharacter = networkedCharacter;
             _surfCharacter = surfCharacter;
@@ -34,14 +35,36 @@ namespace GAUNTLET.UI
             if (_networkedCharacter != null)
             {
                 _networkedCharacter.HealthChanged += NetworkedCharacter_HealthChanged;
+                _networkedCharacter.AppearanceChanged += RefreshLabel;
+                // The name comes from the lobby roster, which can arrive after the character does.
+                if (Lobby.TryGetInstance(out _lobby))
+                    _lobby.Changed += RefreshLabel;
                 UpdateLabel(_networkedCharacter.CurrentHealth);
             }
         }
 
         private void OnDestroy()
         {
+            Unsubscribe();
+        }
+
+        private void Unsubscribe()
+        {
             if (_networkedCharacter != null)
+            {
                 _networkedCharacter.HealthChanged -= NetworkedCharacter_HealthChanged;
+                _networkedCharacter.AppearanceChanged -= RefreshLabel;
+            }
+
+            if (_lobby != null)
+                _lobby.Changed -= RefreshLabel;
+            _lobby = null;
+        }
+
+        private void RefreshLabel()
+        {
+            if (_networkedCharacter != null)
+                UpdateLabel(_networkedCharacter.CurrentHealth);
         }
 
         private void LateUpdate()
@@ -114,8 +137,26 @@ namespace GAUNTLET.UI
             if (_label == null)
                 EnsureLabelObjects();
 
-            if (_label != null)
-                _label.text = health.ToString();
+            if (_label == null)
+                return;
+
+            // The player's name over their health, in the colour they wear: in a team match
+            // that is the team's colour, which is how a team-mate is told from an enemy.
+            string playerName = null;
+            Color color = textColor;
+            if (_networkedCharacter != null)
+            {
+                FishNet.Object.NetworkObject networkObject = _networkedCharacter.NetworkObject;
+                if (_lobby != null && networkObject != null && networkObject.IsSpawned &&
+                    _lobby.TryGetPlayer(networkObject.OwnerId, out LobbyPlayer player))
+                    playerName = player.name;
+                if (_networkedCharacter.ColorIndex >= 0 &&
+                    PlayerMaterialManager.TryGetColor(_networkedCharacter.PaletteIndex, _networkedCharacter.ColorIndex, out Color worn))
+                    color = worn;
+            }
+
+            _label.text = string.IsNullOrEmpty(playerName) ? health.ToString() : playerName + "\n" + health;
+            _label.color = color;
         }
 
         private Transform ResolveAnchor()

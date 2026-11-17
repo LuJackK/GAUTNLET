@@ -64,6 +64,8 @@ namespace Fragsurf.Movement {
         public Hitbox meleeHitbox;
         public Hurtbox playerHurtboxComponent;
         public LayerMask enemyLayerMask;
+        [Tooltip("Layers searched for things a punch can claim or trigger (IPunchable: pickups, objectives).")]
+        public LayerMask punchableLayers = ~0;
         [SerializeField] private bool _combatDebugLogging = true;
         [SerializeField] private bool _parryDebugLogging = true;
         
@@ -371,6 +373,7 @@ namespace Fragsurf.Movement {
 
             _colliderObject.transform.rotation = Quaternion.identity;
 
+            PickupBuffs.Tick(state, deltaTime);
             TickParryTimers(ref state, deltaTime);
             ApplyInputToState(ref state, input);
             UpdateParryState(ref state);
@@ -424,6 +427,8 @@ namespace Fragsurf.Movement {
                 useStepOffset = useStepOffset,
                 stepOffset = stepOffset
             };
+            if (_moveData != null && movementConfig != null && movementConfig.pickupBuffs.keepOnDeath)
+                PickupBuffs.Copy(_moveData, state);
 
             return state;
         }

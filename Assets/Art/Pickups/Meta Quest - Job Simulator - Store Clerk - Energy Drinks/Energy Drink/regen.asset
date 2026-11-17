@@ -12,9 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4b84faed9c3f4888acc7a9b2c4023f0d, type: 3}
   m_Name: regen
   m_EditorClassIdentifier: GAUTNLET.Game::GAUNTLET.Gameplay.Pickups.PickupDefinition
-  pickupId: pickup
-  displayName: Pickup
+  pickupId: stamina_regen
+  displayName: Stamina Regen
   upgradeKind: 2
-  pickupPrefab: {fileID: 1825128857965218508, guid: 281db3074dbfb1b4ca870727526004fa, type: 3}
+  claimMode: 0
+  pickupPrefab: {fileID: 100000, guid: 7849015fd3f94449ad6a0cd45be6777d, type: 3}
   effect: {fileID: 11400000, guid: 2b42f11155752a146b4fddf06b2f997d, type: 2}
   consumeWhenEffectMissing: 1

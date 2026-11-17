@@ -35,7 +35,11 @@ namespace Fragsurf.Movement {
         private NetworkedCharacterCameraOwnershipGuard _cameraOwnershipGuard;
         private NetworkedCharacterPredictionReconcileService _predictionReconcileService;
         private readonly SyncVar<int> _currentHealth = new();
-        private readonly SyncVar<int> _playerMaterialJoinIndex = new(-1);
+        // Who this player is in the lobby's terms. Set by the server (PlayerSpawnService) at spawn
+        // and whenever the lobby changes.
+        private readonly SyncVar<int> _team = new(LobbyRules.NoTeam);
+        private readonly SyncVar<int> _paletteIndex = new(0);
+        private readonly SyncVar<int> _colorIndex = new(-1);
         private InputFrame _lastReplicatedInput;
         private bool _hasLastReplicatedInput;
         private uint _movementEpoch;
@@ -67,9 +71,15 @@ namespace Fragsurf.Movement {
         internal Vector3 CurrentVelocity => (_character != null && _character.moveData != null) ? _character.moveData.velocity : Vector3.zero;
         public int CurrentHealth => _currentHealth.Value;
         public int MaxHealth => Mathf.Max(1, _maxHealth);
-        public int PlayerMaterialJoinIndex => _playerMaterialJoinIndex.Value;
+        /// <summary>The player's team, or LobbyRules.NoTeam in a free-for-all.</summary>
+        public int Team => _team.Value;
+        public int PaletteIndex => _paletteIndex.Value;
+        /// <summary>Which colour of the palette this player wears. Negative until the server has said.</summary>
+        public int ColorIndex => _colorIndex.Value;
 
         public event System.Action<int, int, bool> HealthChanged;
+        /// <summary>Team, palette or colour changed.</summary>
+        public event System.Action AppearanceChanged;
 
         public bool TryRestoreHealth(int amount, string reason = "pickup") {
             if (amount <= 0 || _respawnRoutineRunning)
@@ -114,7 +124,9 @@ namespace Fragsurf.Movement {
             _cameraOwnershipGuard = new NetworkedCharacterCameraOwnershipGuard(this);
             _predictionReconcileService = new NetworkedCharacterPredictionReconcileService(this);
             _currentHealth.OnChange += CurrentHealth_OnChange;
-            _playerMaterialJoinIndex.OnChange += PlayerMaterialJoinIndex_OnChange;
+            _team.OnChange += Appearance_OnChange;
+            _paletteIndex.OnChange += Appearance_OnChange;
+            _colorIndex.OnChange += Appearance_OnChange;
             _currentHealth.Value = MaxHealth;
 
             SetLocalControlEnabledInternal(false, preserveHeldButtons: false);
@@ -141,7 +153,7 @@ namespace Fragsurf.Movement {
             _hasLastReplicatedInput = false;
             _lastReplicatedInput = default;
             _ownershipGate.OnNetworkStart();
-            ApplyPlayerMaterialJoinIndex(_playerMaterialJoinIndex.Value);
+            ApplyAppearance();
 
             if (TimeManager != null) {
                 TimeManager.OnTick += TimeManager_OnTick;
@@ -154,7 +166,7 @@ namespace Fragsurf.Movement {
         public override void OnStartClient() {
             base.OnStartClient();
             _ownershipGate.OnClientStart();
-            ApplyPlayerMaterialJoinIndex(_playerMaterialJoinIndex.Value);
+            ApplyAppearance();
             EnsureHealthBillboard();
         }
 
@@ -187,7 +199,9 @@ namespace Fragsurf.Movement {
         private void OnDestroy() {
             UnsubscribeFromHurtbox();
             _currentHealth.OnChange -= CurrentHealth_OnChange;
-            _playerMaterialJoinIndex.OnChange -= PlayerMaterialJoinIndex_OnChange;
+            _team.OnChange -= Appearance_OnChange;
+            _paletteIndex.OnChange -= Appearance_OnChange;
+            _colorIndex.OnChange -= Appearance_OnChange;
         }
 
         private void LateUpdate() {
@@ -280,12 +294,14 @@ namespace Fragsurf.Movement {
         }
 
         [Server]
-        public void SetPlayerMaterialJoinIndexServer(int joinIndex) {
+        public void SetAppearanceServer(int team, int palette, int colorIndex) {
             if (!IsServerInitialized)
                 return;
 
-            _playerMaterialJoinIndex.Value = joinIndex;
-            ApplyPlayerMaterialJoinIndex(joinIndex);
+            _team.Value = team;
+            _paletteIndex.Value = palette;
+            _colorIndex.Value = colorIndex;
+            ApplyAppearance();
         }
 
         [ObserversRpc]
@@ -431,17 +447,29 @@ namespace Fragsurf.Movement {
             HealthChanged?.Invoke(prev, next, asServer);
         }
 
-        private void PlayerMaterialJoinIndex_OnChange(int prev, int next, bool asServer) {
-            ApplyPlayerMaterialJoinIndex(next);
+        private void Appearance_OnChange(int prev, int next, bool asServer) {
+            ApplyAppearance();
         }
 
-        private void ApplyPlayerMaterialJoinIndex(int joinIndex) {
-            if (joinIndex < 0)
-                return;
+        private void ApplyAppearance() {
+            if (_colorIndex.Value >= 0) {
+                EnsurePlayerMaterialApplicator();
+                if (_materialApplicator != null)
+                    _materialApplicator.SetAppearance(_paletteIndex.Value, _colorIndex.Value);
+            }
 
-            EnsurePlayerMaterialApplicator();
-            if (_materialApplicator != null)
-                _materialApplicator.SetLobbyJoinIndex(joinIndex);
+            AppearanceChanged?.Invoke();
+        }
+
+        // A hit from a team-mate does nothing unless the session allows friendly fire.
+        private bool IsProtectedFrom(NetworkedCharacter attacker) {
+            if (attacker == null || attacker == this || _team.Value < 0 || attacker._team.Value != _team.Value)
+                return false;
+            if (!Lobby.TryGetInstance(out Lobby lobby))
+                return false;
+
+            LobbySettings settings = lobby.Settings;
+            return LobbyRules.TeamsEnabled(settings.teamCount) && !settings.friendlyFire;
         }
 
         private void EnsurePlayerMaterialApplicator() {
@@ -459,8 +487,24 @@ namespace Fragsurf.Movement {
             if (!IsServerInitialized || _respawnRoutineRunning)
                 return;
 
+            NetworkedCharacter attacker = ResolveHitboxOwner(hitbox);
+            if (IsProtectedFrom(attacker)) {
+                if (_combatDebugLogging)
+                    Debug.Log($"[NetworkedCharacter] Server ignored a hit from a team-mate. defenderObjectId={ObjectId}, attackerObjectId={attacker.ObjectId}, team={_team.Value}", this);
+                return;
+            }
+
+            // Only the punch carries the pickup buffs; blasts (rocket, slam) never do.
+            SurfCharacter puncher = attacker != null && attacker != this && attacker._character != null &&
+                                    hitbox == attacker._character.meleeHitbox ? attacker._character : null;
+
+            if (_character != null && _character.IsParrying && puncher != null && puncher.PunchBreaksParry) {
+                _character.BreakParry();
+                if (_combatDebugLogging)
+                    Debug.Log($"[NetworkedCharacter] Server parry broken. defenderObjectId={ObjectId}, attackerObjectId={attacker.ObjectId}", this);
+            }
+
             if (_character != null && _character.IsParrying) {
-                NetworkedCharacter attacker = ResolveHitboxOwner(hitbox);
                 _character.MarkParrySuccess();
 
                 if (attacker != null && attacker != this) {
@@ -481,13 +525,20 @@ namespace Fragsurf.Movement {
                 return;
             }
 
-            ApplyDamageFromHitboxServer(hitbox, "direct-hit");
+            ApplyDamageFromHitboxServer(hitbox, "direct-hit", puncher != null && puncher.PunchPiercesShield);
         }
 
         [Server]
-        private void ApplyDamageFromHitboxServer(Hitbox hitbox, string reason) {
+        private void ApplyDamageFromHitboxServer(Hitbox hitbox, string reason, bool ignoreShield = false) {
             if (!IsServerInitialized || _respawnRoutineRunning)
                 return;
+
+            // A shield takes the hit instead, reflected parry damage included.
+            if (!ignoreShield && _character != null && _character.TryAbsorbHitWithShield()) {
+                if (_combatDebugLogging)
+                    Debug.Log($"[NetworkedCharacter] Server shield absorbed a hit. objectId={ObjectId}, reason={reason}", this);
+                return;
+            }
 
             int damage = ResolveDamage(hitbox);
             int nextHealth = Mathf.Max(0, _currentHealth.Value - damage);

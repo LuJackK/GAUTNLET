@@ -7,8 +7,15 @@ namespace GAUNTLET.Networking
     /// </summary>
     public class SpawnPoint : MonoBehaviour
     {
+        /// <summary>A spawn point any player may use.</summary>
+        public const int AnyTeam = -1;
+
+        [Tooltip("-1: anyone spawns here. 0 to 3: in a team match, only that team does. Ignored in a free-for-all.")]
+        [SerializeField] private int team = AnyTeam;
         [SerializeField] private bool drawGizmo = true;
         [SerializeField] private Color gizmoColor = Color.green;
+
+        public int Team => team;
 
         private void OnDrawGizmos()
         {

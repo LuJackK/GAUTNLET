@@ -30,6 +30,8 @@ namespace Fragsurf.Movement {
                 return;
             }
 
+            PunchPunchables(state);
+
             Hurtbox hit = meleeHitbox.CheckHit(state.origin, state, playerHurtboxComponent);
             if (hit == null) {
                 _currentMeleeQueryDiagnostics = "melee query: active, result=no-hit";
@@ -56,6 +58,23 @@ namespace Fragsurf.Movement {
             // optional presentation hooks fire outside replay-only passes.
             if (applyGameplaySideEffects) {
                 hit.TakeHit(meleeHitbox);
+            }
+        }
+
+        // Things that are not players but react to a punch (pickups, objectives). Host only, on a
+        // fresh tick. A punch does not stop on them; they do what they do and the lunge goes on.
+        private void PunchPunchables(MoveData state) {
+            if (punchableLayers.value == 0)
+                return;
+
+            Collider[] overlaps = meleeHitbox.Overlaps(state.origin, state, punchableLayers);
+            for (int i = 0; i < overlaps.Length; i++) {
+                Collider other = overlaps[i];
+                if (other == null || other.transform.IsChildOf(transform))
+                    continue;
+                IPunchable punchable = other.GetComponentInParent<IPunchable>();
+                if (punchable != null && punchable.TryPunch(this) && _combatDebugLogging)
+                    Debug.Log($"[SurfCharacter] Punched '{other.name}'. frame={state.frame}", this);
             }
         }
 
@@ -113,13 +132,15 @@ namespace Fragsurf.Movement {
                    !state.hasHitTarget;
         }
 
-        private static void TickParryTimers(ref MoveData state, float deltaTime) {
+        private void TickParryTimers(ref MoveData state, float deltaTime) {
             if (state.parryTimer > 0f)
                 state.parryTimer = Mathf.Max(0f, state.parryTimer - deltaTime);
 
             float previousParryCooldownTimer = state.parryCooldownTimer;
-            if (state.parryCooldownTimer > 0f)
-                state.parryCooldownTimer = Mathf.Max(0f, state.parryCooldownTimer - deltaTime);
+            if (state.parryCooldownTimer > 0f) {
+                float rate = movementConfig != null ? PickupBuffs.ParryCooldownRate(state, movementConfig.pickupBuffs) : 1f;
+                state.parryCooldownTimer = Mathf.Max(0f, state.parryCooldownTimer - deltaTime * rate);
+            }
 
             if (previousParryCooldownTimer > 0f && state.parryCooldownTimer <= 0f)
                 state.parryCooldownReadyThisFrame = true;
@@ -129,6 +150,8 @@ namespace Fragsurf.Movement {
             if (state.parryStartedThisFrame) {
                 float duration = movementConfig != null ? movementConfig.parryDuration : 0.35f;
                 float cooldown = movementConfig != null ? movementConfig.parryCooldown : 0.35f;
+                if (movementConfig != null)
+                    duration *= PickupBuffs.ParryDurationScale(state, movementConfig.pickupBuffs);
                 state.parryTimer = Mathf.Max(0f, duration);
                 state.parryCooldownTimer = Mathf.Max(0f, cooldown);
             }
@@ -139,7 +162,8 @@ namespace Fragsurf.Movement {
         private void UpdateMeleeState(ref MoveData state, float deltaTime) {
             float previousMeleeCooldownTimer = state.meleeCooldownTimer;
             if (state.meleeCooldownTimer > 0f) {
-                state.meleeCooldownTimer = Mathf.Max(0f, state.meleeCooldownTimer - deltaTime);
+                float rate = PickupBuffs.MeleeCooldownRate(state, movementConfig.pickupBuffs);
+                state.meleeCooldownTimer = Mathf.Max(0f, state.meleeCooldownTimer - deltaTime * rate);
             }
 
             if (previousMeleeCooldownTimer > 0f && state.meleeCooldownTimer <= 0f)
@@ -193,9 +217,11 @@ namespace Fragsurf.Movement {
                         ? state.meleeLungeDuration : movementConfig.heavyMeleeLungeDuration;
                     if (state.meleeTimer >= lungeDuration || state.hasHitTarget) {
                         Debug.Log($"[SurfCharacter] Lunge Ending. Timer: {state.meleeTimer}, Hit: {state.hasHitTarget}");
+                        if (!isSlam) SpendParryBreakForPunch(ref state);
                         EnterMeleeRecovery(ref state);
                     }
                     else if (state.slideRequested && !isSlam) {
+                        SpendParryBreakForPunch(ref state);
                         CancelMelee(ref state, true);
                     }
                 }
@@ -303,6 +329,34 @@ namespace Fragsurf.Movement {
             state.slideDirection = Vector3.zero;
             state.dashSlideTimer = 0f;
             state.slideGraceTimer = 0f;
+        }
+
+        // A punch that had a parry-break charge uses it when its lunge ends, so the charge is
+        // there for the host's hit query for the whole lunge.
+        private void SpendParryBreakForPunch(ref MoveData state) {
+            if (state.hasHitTarget || movementConfig.pickupBuffs.parryBreakSpentOnMiss)
+                PickupBuffs.SpendParryBreak(state);
+        }
+
+        // The punch in progress goes through a parry (host, when resolving its hit).
+        public bool PunchBreaksParry => _moveData != null && PickupBuffs.ParryBreakActive(_moveData);
+
+        // The punch in progress damages through a shield.
+        public bool PunchPiercesShield => _moveData != null && PickupBuffs.ShieldPierceActive(_moveData);
+
+        // Ends this player's parry because a parry-breaking punch landed. Host only; the owner
+        // learns of it from the next reconcile.
+        public void BreakParry() {
+            if (_moveData == null)
+                return;
+
+            _moveData.parryTimer = 0f;
+            _moveData.isParrying = false;
+        }
+
+        // Lets this player's shield take a hit. False when there is no shield. Host only.
+        public bool TryAbsorbHitWithShield() {
+            return _moveData != null && PickupBuffs.AbsorbHit(_moveData);
         }
 
         public bool IsParrying {

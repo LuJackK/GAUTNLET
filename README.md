@@ -4,8 +4,8 @@ A multiplayer first-person melee arena game in Unity 6 (6000.3.2f1), networked w
 
 ## How a tick runs
 
-1. `MenuController` starts a host or client and loads the map. With a map scene open in the editor, pressing Play starts a local host on it directly (`GameSession`).
-2. `PlayerSpawnService` gives each spawned player an authoritative spawn pose.
+1. The menu hosts a lobby or joins one (`GameSession`, `Lobby`). The host starts the match, which loads the map for everyone. With a map scene open in the editor, pressing Play starts a local host on it directly, with no lobby.
+2. `PlayerSpawnService` spawns each player once the match is running and they have loaded the map, on a spawn point (their team's, if the map has any) and in their colour.
 3. Each FishNet tick, `NetworkedCharacter` collects the owner's `InputFrame` (`LocalInputCollector`) and runs it through FishNet's replicate call, on the owner and on the host.
 4. `SurfCharacter.SimulationTick` applies the input to `MoveData`: parry and melee state, crouch stance, then `SurfController.ProcessMovement`, then melee hits (host only).
 5. The host sends its `MoveData` back each tick. The owner restores it and FishNet replays the inputs since (`NetworkedCharacterPredictionReconcileService`, `RollbackManager`).
@@ -19,13 +19,14 @@ Everything the next tick depends on lives in `MoveData`. That is the rule that m
 |---|---|
 | `Assets/Scripts/Gameplay/Player/Movement/` | The simulation: `SurfCharacter*` and `SurfController*` (partial classes split by concern), `MoveData`, `MovementConfig` |
 | `Assets/Scripts/Gameplay/` | Input, combat hitboxes, pickups, presentation |
+| `Assets/Scripts/Multiplayer/Lobby/` | The lobby (players, teams, rules, match start) and LAN discovery |
 | `Assets/Scripts/Multiplayer/Player/` | Prediction, reconcile, spawning, ownership |
 | `Assets/Scripts/Multiplayer/Player/Diagnostics/` | Paired LAN capture recorder (F9 panel) |
 | `Assets/Scripts/Multiplayer/Server/` | The dedicated (server-only) process |
 | `Assets/Scripts/Multiplayer/World/` | World rollback experiment; not wired into live play |
 | `Assets/Scripts/Shared/`, `Assets/Scripts/UI/` | Collision sweeps; menus and HUD |
 | `Assets/Tests/ReplayHarness/` | Play-mode tests |
-| `Assets/Resources/NetworkManager.prefab` | The session's configuration: transport, player prefab, spawnable prefabs, player materials, music |
+| `Assets/Resources/NetworkManager.prefab` | The session's configuration: transport, player prefab, spawnable prefabs, player materials and colour palettes, music |
 | `Assets/Prefabs/Player/Player.prefab` | The player. Movement tuning lives on it |
 | `Assets/Prefabs/` | `Effects/`, `Pickups/`, `Environment/`; `Unused/` holds prefabs nothing references |
 | `Assets/Scenes/` | `MenuScreen`; `Maps/` (playable); `Dev/` (gym and test scenes); `Recovery/` (old editor recovery scenes; four of them reference the deleted FishNet demo NetworkManager and open with a missing prefab) |
@@ -38,9 +39,18 @@ Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the
 ## Scenes and startup
 
 - The NetworkManager is a prefab in `Resources`, created on demand by `GameSession.EnsureNetworkManager()`. No scene contains one. To change the player prefab, edit the PlayerSpawner on that prefab.
-- A map is a scene with `SpawnPoint` objects. It needs no player, camera, EventSystem or bootstrap object. Press Play with it open and you are hosting it alone.
+- A map is a scene with `SpawnPoint` objects. It needs no player, camera, EventSystem or bootstrap object. Press Play with it open and you are hosting it alone. A spawn point's `Team` (0 to 3) reserves it for that team in a team match; -1 is open to anyone. A map with no team points spawns everyone anywhere.
 - To make a map hostable from the menu, add it to the build's scene list and to `MapSelectScreen` on the `MenuController` object in `MenuScreen`.
 - Escape opens the overlay everywhere (Resume, Main Menu, Quit; in the main menu just Resume and Quit).
+
+## Sessions, lobbies and teams
+
+- **Host** picks a map, then opens a lobby. Players join it, set their names and, in a team game, their team. The host sets the rules on the lobby screen: max players (2 to 32, default 8), teams (off, or 2 to 4), friendly fire, and the colour palette. **Start match** loads the map for everyone.
+- **Join** opens the server browser. Games on the local network show up by themselves (UDP broadcast on port 47777), with an address field for anything else (`address` or `address:port`).
+- Someone joining a match in progress is sent the map and spawned into it. A dedicated server has no lobby phase: its match runs from the start.
+- In a free-for-all each player wears their own colour of the palette (by lobby slot); in a team game everyone on a team wears the team's colour. With friendly fire off, hits from team-mates do no damage.
+- Palettes are on `PlayerMaterialManager` (NetworkManager prefab). With none authored, three are built in (Classic, Colour-blind safe, Neon). A colour with no materials of its own is made by recolouring the template player set (`PlayerColorizer`); Classic's blue and red are the authored sets.
+- The player limit is enforced by the transport. 32 is the most we claim to support: every player's state goes to every other player each tick, so bandwidth grows with the square of the count.
 
 ## Documents
 
@@ -52,12 +62,12 @@ Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the
 
 ## Running a dedicated server
 
-A server-only process has no local player. It listens, loads the map, and simulates whoever joins; clients join it from the menu like any host (`address` or `address:port` in the join field).
+A server-only process has no local player. It listens, loads the map, and simulates whoever joins; clients find it in the Join screen's LAN list or by address.
 
 Any player build is a server when started with `-server`:
 
 ```bash
-Builds/Server-Windows/GAUTNLET.exe -batchmode -nographics -server -logFile - -port 7770 -map Map1
+Builds/Server-Windows/GAUTNLET.exe -batchmode -nographics -server -logFile - -port 7770 -map Map1 -maxplayers 16 -teams 2
 ```
 
 | Argument | Default | |
@@ -65,7 +75,12 @@ Builds/Server-Windows/GAUTNLET.exe -batchmode -nographics -server -logFile - -po
 | `-server` | | Required, except in a Unity Dedicated Server build |
 | `-port <n>` | 7770 (the transport's) | UDP port to listen on |
 | `-map <scene>` | `Map1` | Must be a scene in the build |
-| `-maxplayers <n>` | the transport's | |
+| `-maxplayers <n>` | 8 | 1 to 32 |
+| `-name <text>` | `GAUNTLET server` | Name shown in LAN searches |
+| `-teams <n>` | 0 (free-for-all) | 0, or 2 to 4 |
+| `-friendlyfire` | off | Team-mates can hurt each other |
+| `-palette <n>` | 0 | Colour palette index |
+| `-nodiscovery` | | Do not answer LAN searches |
 
 The process exits with code 1 if it cannot start (bad argument, unknown map, port in use). It logs `[DedicatedServer] Ready.` once clients can join.
 

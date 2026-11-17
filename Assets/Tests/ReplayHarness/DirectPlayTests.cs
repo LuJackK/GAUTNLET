@@ -12,25 +12,15 @@ namespace Fragsurf.ReplayHarness {
     // spawn point, with its camera on. The scene has nothing but spawn points for this:
     // GameSession sees a map with no session running and starts a local host on it.
     public class DirectPlayTests {
-        // The blockout gym, found by its asset GUID so renaming or moving the scene does not break
-        // the test. Any map works here as long as it has SpawnPoints and no NetworkManager.
-        private const string GymGuid = "3c776f15af259ec4c8182c5597e6cddb";
-        private static string Gym {
-            get {
-#if UNITY_EDITOR
-                return UnityEditor.AssetDatabase.GUIDToAssetPath(GymGuid);
-#else
-                return null;
-#endif
-            }
-        }
+        // The blockout gym. Any map works here as long as it has SpawnPoints and no NetworkManager.
+        private static string Gym => GAUNTLET.DevScenes.BlockoutGym;
 
         private GameObject _spawnService;
 
         [UnityTest]
         public IEnumerator MapPlayedOnItsOwn_HostsItselfAndSpawnsAnOwnedPlayerWithItsCamera() {
             // The game creates this service once at startup; other tests in the run remove it.
-            Assert.IsFalse(string.IsNullOrEmpty(Gym), "the gym scene (GUID " + GymGuid + ") is missing");
+            DevSceneAssert.Exists(Gym, GAUNTLET.DevScenes.BlockoutGymRebuildHint);
             if (Object.FindFirstObjectByType<GAUNTLET.Networking.PlayerSpawnService>() == null)
                 _spawnService = new GameObject("PlayerSpawnService", typeof(GAUNTLET.Networking.PlayerSpawnService));
 #if UNITY_EDITOR

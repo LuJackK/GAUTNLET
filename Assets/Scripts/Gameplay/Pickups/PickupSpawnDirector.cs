@@ -41,8 +41,14 @@ namespace GAUNTLET.Gameplay.Pickups
             if (!AutoCreateEnabled)
                 return;
 
-            if (FindFirstObjectByType<PickupSpawnDirector>() != null)
+            // A director that outlived the scene it was made for (additive loads) picks up the
+            // new scene's locations and drops the ones that are gone.
+            PickupSpawnDirector existing = FindFirstObjectByType<PickupSpawnDirector>();
+            if (existing != null)
+            {
+                existing._initialized = false;
                 return;
+            }
 
             if (FindFirstObjectByType<PickupSpawnLocation>() == null)
                 return;
@@ -74,6 +80,8 @@ namespace GAUNTLET.Gameplay.Pickups
                 spawnLocations.AddRange(FindObjectsByType<PickupSpawnLocation>(FindObjectsSortMode.None));
             }
 
+            // Locations that are still there keep their slot, with its pickup and timer.
+            List<SpawnSlot> previous = new List<SpawnSlot>(_slots);
             _slots.Clear();
             for (int i = 0; i < spawnLocations.Count; i++)
             {
@@ -81,8 +89,9 @@ namespace GAUNTLET.Gameplay.Pickups
                 if (location == null)
                     continue;
 
+                SpawnSlot kept = previous.Find(slot => slot.Location == location);
                 float initialDelay = spawnImmediately ? 0f : location.InitialSpawnDelaySeconds;
-                _slots.Add(new SpawnSlot(location, Time.time + initialDelay));
+                _slots.Add(kept ?? new SpawnSlot(location, Time.time + initialDelay));
             }
 
             _initialized = true;
@@ -171,6 +180,11 @@ namespace GAUNTLET.Gameplay.Pickups
                 pickup = instance.AddComponent<PickupWorldItem>();
 
             pickup.Initialize(definition, location);
+
+            // A pickup belongs to its map. FishNet shows a networked object only to connections
+            // in the object's scene, and a new object otherwise lands in whichever scene is active.
+            if (instance.transform.parent == null && instance.scene != location.gameObject.scene)
+                SceneManager.MoveGameObjectToScene(instance, location.gameObject.scene);
 
             if (networkObject == null)
                 networkObject = instance.GetComponent<NetworkObject>();

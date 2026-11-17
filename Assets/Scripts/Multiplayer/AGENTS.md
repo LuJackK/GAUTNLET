@@ -6,15 +6,16 @@ The model today is server authority with owner prediction. The server is either 
 
 ## Layout
 
-- `GameSession.cs`: where a session starts. `EnsureNetworkManager()` instantiates `Assets/Resources/NetworkManager.prefab` if no NetworkManager exists; the menu, the dedicated server and direct play all use it, so no scene holds a NetworkManager. The prefab carries the transport, the PlayerSpawner (player prefab), the spawnable prefabs, `PlayerMaterialManager` and `SceneMusicPlayer`. It is a variant of FishNet's demo NetworkManager prefab, so `Assets/FishNet/Demos/Prefabs/` must stay. Direct play: when a scene with `SpawnPoint`s is loaded and no NetworkManager exists, `GameSession` starts a local host on it.
+- `Lobby/`: `Lobby` holds the session's rules (`LobbySettings`), roster (`LobbyRoster`: slot, team and name per connection) and phase (`LobbyPhase`: Lobby, Loading, InMatch). The server owns it and sends all of it to every client as a FishNet broadcast whenever it changes; clients ask for name and team changes with another broadcast. No networked object is involved, so it works before any scene is loaded. `ServerStartMatch` loads the map as a global scene; `ServerBeginMatch` declares a match in an already-loaded scene (dedicated server, direct play). The max player count is applied to the transport. `LanDiscovery.cs`: `LanAdvertiser` (server, answers on UDP 47777 with a JSON `LanServerInfo`) and `LanBrowser` (client, broadcasts the question and collects answers). Discovery is best-effort: if the port cannot be opened the game still runs and joining by address still works.
+- `GameSession.cs`: where a session starts. `HostLobby` (server plus local client, waiting in the lobby), `HostMatch` (map first, then the local client; the tutorial), `Join`, `Leave`. `EnsureNetworkManager` also binds the `Lobby` and creates `PlayerSpawnService`. `EnsureNetworkManager()` instantiates `Assets/Resources/NetworkManager.prefab` if no NetworkManager exists; the menu, the dedicated server and direct play all use it, so no scene holds a NetworkManager. The prefab carries the transport, the PlayerSpawner (player prefab), the spawnable prefabs, `PlayerMaterialManager` and `SceneMusicPlayer`. It is a variant of FishNet's demo NetworkManager prefab, so `Assets/FishNet/Demos/Prefabs/` must stay. Direct play: when a scene with `SpawnPoint`s is loaded and no NetworkManager exists, `GameSession` starts a local host on it.
 - `Player/NetworkedCharacter.cs`: the `NetworkBehaviour`. Tick subscription, the `[Replicate]` and `[Reconcile]` calls, health, respawn, parry outcomes.
 - `Player/NetworkedCharacterPredictionData.cs`: the replicate (input) and reconcile (state) payloads.
 - `Player/NetworkedCharacterPredictionReconcileService.cs`: resolves the input for a tick, runs it, builds the host's reconcile data, applies it on clients, and interpolates remote players.
 - `Player/RollbackManager.cs`, `RollbackStateHistory.cs`: predicted `MoveData` per tick (256-tick ring) and baseline restore.
 - `Player/NetworkedCharacterOwnershipGateController.cs`: holds local input and aiming off until ownership and the spawn pose are settled.
 - `Player/NetworkedCharacterCameraOwnershipGuard.cs`: only the local player's camera and audio listener are active. `PlayerCamera` does nothing while its `Camera` is disabled.
-- `Player/Spawning/`: `PlayerSpawnService` (auto-created, persistent) and `SpawnPoint`. A scene with spawn points is a map; that is all a scene needs to be playable.
-- `Server/`: `DedicatedServer` starts the server with no local client when the process is launched with `-server` (or is a Unity Dedicated Server build), loads the map as a global scene, caps the frame rate and logs joins. `DedicatedServerOptions` reads `-port`, `-map`, `-maxplayers`. Built by `Assets/Editor/DedicatedServerBuild.cs`. Usage is in the README.
+- `Player/Spawning/`: `PlayerSpawnService` (auto-created, persistent) and `SpawnPoint`. A scene with spawn points is a map; that is all a scene needs to be playable. The service, not FishNet's `PlayerSpawner`, spawns characters: it reads the player prefab from the `PlayerSpawner` on the NetworkManager prefab and removes that component, because it spawns on connect. A connection is spawned once the lobby is InMatch, it has loaded its start scenes and it is in the match scene. The service also sets the character's team, palette and colour (`NetworkedCharacter.SetAppearanceServer`) and picks team spawn points.
+- `Server/`: `DedicatedServer` starts the server with no local client when the process is launched with `-server` (or is a Unity Dedicated Server build), loads the map as a global scene, caps the frame rate and logs joins. `DedicatedServerOptions` reads `-port`, `-map`, `-maxplayers`, `-name`, `-teams`, `-friendlyfire`, `-palette`, `-nodiscovery`; they become the lobby's settings. There is no lobby phase. Built by `Assets/Editor/DedicatedServerBuild.cs`. Usage is in the README.
 - `Player/Diagnostics/`: the paired capture tool. `SessionCaptureCoordinator` (F9 panel, pairing, bundle transfer), `NetcodeTraceRecorder`, `TraceMovementState`, `TraceBuildStamp`.
 - `World/`: world rollback experiment (`WorldSnapshot`, `WorldRollbackHistory`, `WorldCombatResolver`) and `WorldMovementSerializer`. None of it is wired into live play; tests exercise it. The serializer's field list is what tests compare `MoveData` and the trace state against. See `WORLD_ROLLBACK_IMPLEMENTATION.md`.
 
@@ -30,6 +31,8 @@ The model today is server authority with owner prediction. The server is either 
 
 ## Rules
 
+- Spawn players only through `PlayerSpawnService`, and do not bring back a working `PlayerSpawner`: no character may exist during the lobby phase.
+- Team checks (friendly fire) are server-side, in `NetworkedCharacter.PlayerHurtboxComponent_OnTakeHit`. They skip damage and parry outcomes; blast knockback from a team-mate still applies.
 - FishNet owns input history and replay. Do not add a second replay loop.
 - Replay passes run with gameplay side effects off.
 - The reconcile payload must carry every `MoveData` field the simulation reads. A missing field keeps its mispredicted value after a correction. No test catches this; a capture shows it as a class C episode.
@@ -47,7 +50,9 @@ From the November 2026 paired captures (see Determinism in `MOVEMENT.md`):
 ## Where to start
 
 - Prediction or reconcile bugs: `NetworkedCharacterPredictionReconcileService`, then the payloads, then take a capture.
-- No player appears, or two NetworkManagers: `GameSession`.
+- No player appears, or two NetworkManagers: `GameSession`, then `PlayerSpawnService.SpawnWhenReady` (lobby phase, start scenes, match scene).
+- Lobby state not reaching a client, wrong team or player count: `Lobby`.
+- A game missing from the Join list: `LanDiscovery.cs` (a firewall on UDP 47777, or the adapter list).
 - Spawn, respawn or ownership races: `PlayerSpawnService`, `NetworkedCharacterOwnershipGateController`.
 - Remote player facing: `ApplySpectatorPresentationYawFromCurrentState` in `NetworkedCharacter`.
 - Camera or input leaking onto remote players: `NetworkedCharacterCameraOwnershipGuard`.

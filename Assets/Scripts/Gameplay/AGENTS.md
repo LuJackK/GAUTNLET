@@ -7,9 +7,9 @@ The player simulation, input, combat hitboxes, pickups and presentation. Movemen
 - `Player/Movement/`: `SurfCharacter` (the component, split by concern: `SurfCharacter.cs` holds `SimulationTick` and state loading, `.Melee.cs` the melee and parry state machines, `.Presentation.cs` `Update` and the view offsets, `.Standalone.cs` offline stepping, `.Abilities.cs` the experimental abilities), `SurfController*` (the movement tick, walls and mantle, melee movement, collision motor), `MoveData` (all per-tick state), `MovementConfig` and `DeadlockMovementConfig` (session rules), `PlayerAiming` (mouse look; owns the look yaw and pitch).
 - `Player/Movement/*.Abilities.cs`, `ExperimentalAbilityConfig.cs`: the experimental abilities (rocket, slam, charge punch, jetpack). See `MOVEMENT.md`, "Experimental abilities".
 - `Player/Input/`: `InputFrame` is the tick input: button bits, press edges, quantized look angles, stick bytes. `LocalInputCollector` samples Unity input in `Update` and emits one frame per tick.
-- `Combat/`: `Hitbox` and `Hurtbox`. Their shapes come from `MovementConfig.heavyMeleeHitbox` and `playerHurtbox`, pushed in by `SurfCharacter` at startup.
+- `Combat/`: `Hitbox` and `Hurtbox`. Their shapes come from `MovementConfig.heavyMeleeHitbox` and `playerHurtbox`, pushed in by `SurfCharacter` at startup. `IPunchable` is for things a punch acts on that are not players (pickups, objectives).
 - `World/`: level pieces the movement tick reads. `BounceSurface` makes a collider bouncy (`MOVEMENT.md`, "Bounce surfaces").
-- `Pickups/`: spawn director, world items and effect definitions. See `Pickups/PICKUP_SYSTEM_ARCHITECTURE.md`.
+- `Pickups/`: spawn director, world items and effect definitions. See `Pickups/PICKUP_SYSTEM_ARCHITECTURE.md`. The buffs pickups grant are simulation state: `Player/Movement/PickupBuffs.cs`.
 - `Player/Presentation/`: `CharacterRenderer` drives the Animator and forwards one-frame events to `PlayerVFXController` and `PlayerSoundController`. `PlayerCamera` is the third-person camera.
 
 ## Rules
@@ -18,7 +18,7 @@ The player simulation, input, combat hitboxes, pickups and presentation. Movemen
 - `SimulationTick(state, input, dt, allowGameplaySideEffects)` must give the same result for the same state and input on every peer. No reads of `Time`, transforms, random numbers or component fields that change at runtime.
 - With `allowGameplaySideEffects` false (prediction and replay), nothing outside `MoveData` may change. Melee hits are resolved only by the host on a fresh tick; never query live targets during replay.
 - Crouch input sets `slideRequested`. `crouching` is the actual collider stance and is only changed by `SurfController.Crouch`, which can refuse to stand under a ceiling. Every peer simulates the same crouch input.
-- Pickups change `MoveData` (`maxStaminaBonus`, `staminaRegenBonus`), never `MovementConfig`. Use `SurfCharacter.MaxStamina` and `StaminaRegenRate` to read the effective values.
+- Pickups change `MoveData` (`maxStaminaBonus`, `staminaRegenBonus`, and the buff timers and charges in `PickupBuffs.cs`), never `MovementConfig`. Use `SurfCharacter.MaxStamina` and `StaminaRegenRate` to read the effective values, and the `PickupBuffs` helpers to read a buff.
 - Look angles come from `PlayerAiming.Yaw` and `Pitch`. Never read them from the camera transform (`SurfCharacter.viewTransform`); the camera is presentation and the melee lunge direction depends on these angles.
 - Presentation reads `MoveData` and never writes it. One-frame flags such as `dashStartedThisFrame` are cleared at the start of each tick; act on them only for a newly rendered tick, or rollback will replay the effect.
 
@@ -42,6 +42,7 @@ Cinemachine was removed in November 2026 and is not a project dependency. The ol
 - Feel and tuning: the prefab's Movement Config, then `SurfController.Deadlock.cs`.
 - Camera framing, wall handling or look feel: `PlayerCamera`, then `PlayerAiming`.
 - Experimental abilities: `ExperimentalAbilityConfig`, then `SurfCharacter.Abilities.cs` and `SurfController.Abilities.cs`. `AbilityVisuals` is their placeholder presentation.
+- Pickups, their hitboxes, buffs and punch-to-claim: `Pickups/PICKUP_SYSTEM_ARCHITECTURE.md`.
 - Melee and parry: `SurfCharacter.Melee.cs` (`UpdateMeleeState`, `UpdateParryState`, `ProcessHitboxes`) and `SurfController.Melee.cs`.
 - Input bugs: `LocalInputCollector`, then `SurfCharacter.ApplyInputToState`.
 - Animation and effects: `CharacterRenderer`, `PlayerVFXController`.

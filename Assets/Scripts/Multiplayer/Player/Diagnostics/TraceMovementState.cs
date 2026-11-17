@@ -106,6 +106,14 @@ namespace Fragsurf.Movement {
         public TraceVector rocketVelocity;
         public int rocketTimer;
         public int rocketCooldownTimer;
+        public int meleeCooldownBuffTimer;
+        public int shieldPierceTimer;
+        public int parryBuffTimer;
+        public int parryBreakCharges;
+        public int parryBreakTimer;
+        public int shieldCharges;
+        public int shieldTimer;
+        public int jetpackFuel;
         public bool dashStartedThisFrame;
         public bool doubleJumpedThisFrame;
         public bool meleeHitThisFrame;
@@ -207,6 +215,14 @@ namespace Fragsurf.Movement {
             rocketVelocity = TraceVector.Copy(s.rocketVelocity),
             rocketTimer = Bits(s.rocketTimer),
             rocketCooldownTimer = Bits(s.rocketCooldownTimer),
+            meleeCooldownBuffTimer = Bits(s.meleeCooldownBuffTimer),
+            shieldPierceTimer = Bits(s.shieldPierceTimer),
+            parryBuffTimer = Bits(s.parryBuffTimer),
+            parryBreakCharges = s.parryBreakCharges,
+            parryBreakTimer = Bits(s.parryBreakTimer),
+            shieldCharges = s.shieldCharges,
+            shieldTimer = Bits(s.shieldTimer),
+            jetpackFuel = Bits(s.jetpackFuel),
             dashStartedThisFrame = s.dashStartedThisFrame,
             doubleJumpedThisFrame = s.doubleJumpedThisFrame,
             meleeHitThisFrame = s.meleeHitThisFrame,

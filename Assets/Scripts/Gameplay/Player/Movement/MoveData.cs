@@ -148,6 +148,20 @@ namespace Fragsurf.Movement {
         public float rocketTimer = 0f;
         public float rocketCooldownTimer = 0f;
 
+        // Pickup buffs (PickupBuffs, PickupBuffConfig). Timers are the seconds left and are
+        // PickupBuffs.Unlimited when the buff has no time limit. A buff is active above zero.
+        public float meleeCooldownBuffTimer = 0f;
+        public float shieldPierceTimer = 0f;
+        public float parryBuffTimer = 0f;
+        // Punches left that go through a parry, and how long they are kept.
+        public int parryBreakCharges = 0;
+        public float parryBreakTimer = 0f;
+        // Hits the shield still absorbs, and how long it is kept.
+        public int shieldCharges = 0;
+        public float shieldTimer = 0f;
+        // Seconds of jetpack thrust left from pickups (JetpackConfig.requiresFuel).
+        public float jetpackFuel = 0f;
+
         // One-frame events for animation/VFX
         public bool dashStartedThisFrame = false;
         public bool doubleJumpedThisFrame = false;

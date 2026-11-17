@@ -15,7 +15,7 @@ using UnityEngine.SceneManagement;
 public static class BlockoutKit {
     public const float Cell = 0.8128f;
     private const string Folder = "Assets/Art/Blockout";
-    private const string GymScene = "Assets/Scenes/Dev/BlockoutGym.unity";
+    private const string GymScene = GAUNTLET.DevScenes.BlockoutGym;
 
     private enum Tint { Floor, Wall, Ledge, Ramp, Blocked, Bounce }
     private static readonly Color[] Tints = {
@@ -60,10 +60,54 @@ public static class BlockoutKit {
 
     [MenuItem("GAUNTLET/Blockout/Use Blockout Grid Snapping")]
     private static void UseGrid() {
-        EditorSnapSettings.gridSize = Vector3.one * (Cell * 0.5f);
+        float step = Cell * 0.5f;
+        EditorSnapSettings.gridSize = Vector3.one * step;
+        EditorSnapSettings.move = Vector3.one * step;      // Ctrl-drag increments match the grid
         EditorSnapSettings.gridSnapEnabled = true;
-        Debug.Log($"Grid snapping on at {Cell * 0.5f} m (half a cell). Use the Move tool in Global mode.");
+        // Unity only grid-snaps while the handle orientation is Global; in Local it silently does nothing.
+        Tools.pivotRotation = PivotRotation.Global;
+        Tools.pivotMode = PivotMode.Pivot;                 // snap the piece's corner pivot, not its centre
+        foreach (SceneView view in SceneView.sceneViews) { view.showGrid = true; view.Repaint(); }
+        Debug.Log($"Blockout grid on: {step} m steps, handle set to Pivot / Global. Move pieces with the Move tool (W).");
     }
+
+    [MenuItem("GAUNTLET/Blockout/Snap Selection To Grid")]
+    private static void SnapSelection() {
+        float step = Cell * 0.5f;
+        foreach (Transform t in Selection.transforms) {
+            Undo.RecordObject(t, "Snap to blockout grid");
+            Vector3 p = t.position;
+            t.position = new Vector3(Mathf.Round(p.x / step), Mathf.Round(p.y / step), Mathf.Round(p.z / step)) * step;
+        }
+    }
+
+    [MenuItem("GAUNTLET/Blockout/Add Sloped Ring...")]
+    private static void OpenRingWindow() => EditorWindow.GetWindow<BlockoutRingWindow>(true, "Sloped Ring").Show();
+
+    // A ring whose top surface slopes across its width, like a banked track or the rim of a bowl.
+    // Sizes in cells. The pivot is the ring's centre at floor level.
+    public static GameObject Ring(float innerRadius, float width, float innerHeight, float outerHeight, int segments) {
+        float r0 = innerRadius * Cell, r1 = (innerRadius + width) * Cell;
+        float h0 = innerHeight * Cell, h1 = outerHeight * Cell;
+        var verts = new List<Vector3>();
+        var faces = new List<Face>();
+        for (int i = 0; i < segments; i++) {
+            float a = i * Mathf.PI * 2f / segments, b = (i + 1) * Mathf.PI * 2f / segments;
+            Vector3 da = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)), db = new Vector3(Mathf.Cos(b), 0f, Mathf.Sin(b));
+            Vector3 mid = (da + db).normalized;
+            Vector3 ia = da * r0, ib = db * r0, oa = da * r1, ob = db * r1;
+            Vector3 up0 = Vector3.up * h0, up1 = Vector3.up * h1;
+            // Top: slopes from the inner edge to the outer edge.
+            Poly(verts, faces, Vector3.up, ia + up0, ib + up0, ob + up1, oa + up1);
+            Poly(verts, faces, Vector3.down, ia, ib, ob, oa);
+            if (h1 > 0.0001f) Poly(verts, faces, mid, oa, ob, ob + up1, oa + up1);
+            if (h0 > 0.0001f) Poly(verts, faces, -mid, ia, ib, ib + up0, ia + up0);
+        }
+        return Finish("Sloped Ring", Vector3.zero, verts, faces, Tint.Ramp, null);
+    }
+
+    public static void PlaceRing(float innerRadius, float width, float innerHeight, float outerHeight, int segments) =>
+        Place(Ring(innerRadius, width, innerHeight, outerHeight, segments));
 
     // Drops a new piece at the scene view's pivot, snapped to the half-cell grid.
     private static void Place(GameObject piece) {
@@ -284,6 +328,8 @@ public static class BlockoutKit {
         Label("bumper\nall faces", new Vector3(-17f, 4f, 25f), 3f, bounce);
         Label("BOUNCE", new Vector3(-30f, 7f, 24f), 8f, bounce);
 
+        AddPickupStation(root);
+
         // No player in the scene: the network spawns it on a spawn point. GameSession starts a
         // local host when Play is pressed with a scene that has spawn points open.
         Transform spawns = new GameObject("Spawns").transform;
@@ -296,6 +342,68 @@ public static class BlockoutKit {
         EditorSceneManager.SaveScene(scene, GymScene);
         AssetDatabase.SaveAssets();
         Debug.Log($"Built {GymScene}. Measured checks {(Verify() ? "passed" : "FAILED, see the BLOCKOUT CHECK lines")}.");
+    }
+
+    // ---- Pickup station ---------------------------------------------------------------
+
+    private const string PickupStationName = "Pickups";
+    // Cells from the origin along z. The floor ends at 72; the furthest station ends at 62.
+    private const float PickupStationZ = 68f;
+
+    [MenuItem("GAUNTLET/Blockout/Add Pickup Station To Open Scene")]
+    private static void AddPickupStationMenu() {
+        Scene scene = SceneManager.GetActiveScene();
+        GameObject blockout = System.Array.Find(scene.GetRootGameObjects(), go => go.name == "Blockout");
+        AddPickupStation(blockout != null ? blockout.transform : null);
+        EditorSceneManager.MarkSceneDirty(scene);
+    }
+
+    // Batch entry (-executeMethod BlockoutKit.AddPickupStationToGymBatch): adds the station to
+    // the gym scene as it is, without rebuilding the rest of it.
+    public static void AddPickupStationToGymBatch() {
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(GymScene) == null) {
+            Debug.LogError($"Gym scene not found at {GymScene}. {GAUNTLET.DevScenes.BlockoutGymRebuildHint}");
+            EditorApplication.Exit(1);
+            return;
+        }
+        Scene scene = EditorSceneManager.OpenScene(GymScene, OpenSceneMode.Single);
+        AddPickupStationMenu();
+        EditorApplication.Exit(EditorSceneManager.SaveScene(scene) ? 0 : 1);
+    }
+
+    // One spawn point per pickup definition in the project, in a row at the back of the level
+    // (the far end of the floor from the spawns), each respawning its pickup a few seconds after
+    // it is taken. Replaces an earlier
+    // station, so run it again after adding a pickup.
+    private static void AddPickupStation(Transform root) {
+        Transform old = root != null ? root.Find(PickupStationName) : GameObject.Find(PickupStationName)?.transform;
+        if (old != null) Object.DestroyImmediate(old.gameObject);
+
+        var definitions = new List<GAUNTLET.Gameplay.Pickups.PickupDefinition>();
+        foreach (string guid in AssetDatabase.FindAssets("t:PickupDefinition")) {
+            var definition = AssetDatabase.LoadAssetAtPath<GAUNTLET.Gameplay.Pickups.PickupDefinition>(AssetDatabase.GUIDToAssetPath(guid));
+            if (definition != null && definition.PickupPrefab != null) definitions.Add(definition);
+        }
+        definitions.Sort((a, b) => string.CompareOrdinal(a.DisplayName, b.DisplayName));
+
+        Transform station = Group(PickupStationName, root);
+        for (int i = 0; i < definitions.Count; i++) {
+            float x = (i - (definitions.Count - 1) * 0.5f) * 2f;
+            var location = new GameObject($"Pickup {definitions[i].DisplayName}").AddComponent<GAUNTLET.Gameplay.Pickups.PickupSpawnLocation>();
+            location.transform.SetParent(station, false);
+            // Chest height for a standing player, so it can be walked into or punched.
+            location.transform.position = new Vector3(x * Cell, 1f, PickupStationZ * Cell);
+            var serialized = new SerializedObject(location);
+            serialized.FindProperty("locationId").stringValue = $"gym_{definitions[i].PickupId}";
+            serialized.FindProperty("spawnIntervalSeconds").floatValue = 3f;
+            serialized.FindProperty("initialSpawnDelaySeconds").floatValue = 0f;
+            SerializedProperty pool = serialized.FindProperty("pickupPool");
+            pool.arraySize = 1;
+            pool.GetArrayElementAtIndex(0).objectReferenceValue = definitions[i];
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            Label(definitions[i].DisplayName.Replace(' ', (char)10), new Vector3(x, 3f, PickupStationZ), 2f, station);
+        }
+        Label("PICKUPS", new Vector3(0f, 5f, PickupStationZ), 8f, station);
     }
 
     private static Transform Group(string name, Transform parent) {

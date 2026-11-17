@@ -1,14 +1,17 @@
-using System;
 using UnityEngine;
 using TMPro;
 using FishNet.Managing;
-using FishNet.Managing.Scened;
 using FishNet.Transporting;
-using FishNet.Transporting.Tugboat;
 using GAUNTLET.Networking;
-using System.Collections;
-using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
+using GAUNTLET.UI;
 
+/// <summary>
+/// The main menu's buttons. It decides nothing about sessions itself: Host opens a lobby
+/// (<see cref="GameSession.HostLobby"/>) on the map picked in <see cref="MapSelectScreen"/>, Join
+/// opens the server browser or joins the typed address, Tutorial hosts a private match. The
+/// lobby and browser screens draw themselves on their own canvases; this only hides the menu
+/// while a session is being joined or is on, and shows it again when that ends.
+/// </summary>
 public class MenuController : MonoBehaviour
 {
     [Header("Scenes")]
@@ -16,12 +19,11 @@ public class MenuController : MonoBehaviour
     [SerializeField] private string gameMapSceneName = "Map1";
 
     [Header("Networking")]
+    [Tooltip("Optional. With an address typed in, Join connects to it directly; left empty, Join opens the server browser.")]
     [SerializeField] private TMP_InputField ipInputField;
     [SerializeField] private GameObject menuCanvas;
     [SerializeField] private MapSelectScreen mapSelectScreen;
     private NetworkManager networkManager;
-    private Tugboat tugboat;
-    private bool isStartingHost;
 
     private void Start()
     {
@@ -30,8 +32,8 @@ public class MenuController : MonoBehaviour
         networkManager = GameSession.EnsureNetworkManager();
         if (networkManager != null)
         {
-            tugboat = networkManager.TransportManager.GetTransport<Tugboat>();
             networkManager.ClientManager.OnClientConnectionState += OnClientConnectionState;
+            networkManager.ServerManager.OnServerConnectionState += OnServerConnectionState;
         }
 
         ResolveMapSelectScreen();
@@ -43,15 +45,29 @@ public class MenuController : MonoBehaviour
         }
     }
 
-    // A join that fails or times out, or a host that could not start, ends here. Without this
-    // the menu stayed hidden and there was nothing left on screen to click.
+    // A join that fails or times out, a lobby that is left or closed by its host: all end here.
+    // Without this the menu stayed hidden and there was nothing left on screen to click.
     private void OnClientConnectionState(ClientConnectionStateArgs args)
     {
-        if (args.ConnectionState != LocalConnectionState.Stopped)
-            return;
+        if (args.ConnectionState == LocalConnectionState.Stopped)
+            ShowMenu();
+    }
 
-        isStartingHost = false;
+    // A host whose server could not start (port in use) never gets as far as a client.
+    private void OnServerConnectionState(ServerConnectionStateArgs args)
+    {
+        if (args.ConnectionState == LocalConnectionState.Stopped && !networkManager.ClientManager.Started)
+            ShowMenu();
+    }
+
+    private void ShowMenu()
+    {
         if (menuCanvas != null) menuCanvas.SetActive(true);
+    }
+
+    private void HideMenu()
+    {
+        if (menuCanvas != null) menuCanvas.SetActive(false);
     }
 
     private void OnDestroy()
@@ -59,75 +75,55 @@ public class MenuController : MonoBehaviour
         if (networkManager != null)
         {
             networkManager.ClientManager.OnClientConnectionState -= OnClientConnectionState;
+            networkManager.ServerManager.OnServerConnectionState -= OnServerConnectionState;
         }
 
         if (mapSelectScreen != null)
         {
             mapSelectScreen.MapSelected.RemoveListener(OnMapSelectedForHosting);
         }
+
+        ServerBrowserScreen.Hide();
     }
 
     public void OnTutorialClicked()
     {
-        if (networkManager == null) return;
+        if (networkManager == null || networkManager.ServerManager.Started) return;
         if (!Application.CanStreamedLevelBeLoaded(tutorialSceneName))
         {
             Debug.LogError($"MenuController: tutorial scene '{tutorialSceneName}' is not in the build's scene list.");
             return;
         }
 
+        // A match of one, with no lobby and not shown to the network.
         Debug.Log("Starting Tutorial (Local Host)...");
-        networkManager.ServerManager.StartConnection();
-        networkManager.ClientManager.StartConnection();
-
-        MenuCoroutineRunner.Run(LoadTutorialWhenStarted());
-    }
-
-    private System.Collections.IEnumerator LoadTutorialWhenStarted()
-    {
-        while (networkManager != null && !networkManager.ServerManager.Started)
-        {
-            yield return null;
-        }
-
-        if (networkManager != null)
-        {
-            // Use global scene loading so late joiners also receive this scene.
-            SceneLookupData lookup = new SceneLookupData(tutorialSceneName);
-            SceneLoadData sld = new SceneLoadData(lookup);
-            sld.ReplaceScenes = ReplaceOption.All;
-            sld.PreferredActiveScene = new PreferredScene(lookup);
-            networkManager.SceneManager.LoadGlobalScenes(sld);
-
-            if (menuCanvas != null) menuCanvas.SetActive(false);
-        }
+        LobbySettings settings = LobbySettings.Default(tutorialSceneName, "Tutorial");
+        settings.maxPlayers = 1;
+        GameSession.HostMatch(networkManager, settings, advertise: false);
+        HideMenu();
     }
 
     public void OnJoinClicked()
     {
-        if (networkManager == null || tugboat == null) return;
+        if (networkManager == null) return;
 
-        string ip = "localhost";
-        if (ipInputField != null && !string.IsNullOrEmpty(ipInputField.text))
+        // An address typed into the menu's own field joins it directly, as it always has.
+        if (ipInputField != null && !string.IsNullOrWhiteSpace(ipInputField.text))
         {
-            ip = ipInputField.text;
+            GameSession.ParseAddress(ipInputField.text, out string address, out ushort? port);
+            Join(address, port);
+            return;
         }
 
-        // "address:port" reaches a server on a port other than the default. An address with
-        // more than one colon is IPv6 and is left alone.
-        ip = ip.Trim();
-        int colon = ip.IndexOf(':');
-        if (colon > 0 && colon == ip.LastIndexOf(':') && ushort.TryParse(ip.Substring(colon + 1), out ushort port) && port > 0)
-        {
-            tugboat.SetPort(port);
-            ip = ip.Substring(0, colon);
-        }
+        ServerBrowserScreen.Show(Join);
+    }
 
-        Debug.Log($"Joining Game at {ip}:{tugboat.GetPort()}...");
-        tugboat.SetClientAddress(ip);
-        networkManager.ClientManager.StartConnection();
-        
-        if (menuCanvas != null) menuCanvas.SetActive(false);
+    private void Join(string address, ushort? port)
+    {
+        if (networkManager == null || networkManager.ClientManager.Started) return;
+
+        GameSession.Join(networkManager, address, port);
+        HideMenu();
     }
 
     public void OnHostClicked()
@@ -141,7 +137,7 @@ public class MenuController : MonoBehaviour
             return;
         }
 
-        StartHostingGame(gameMapSceneName);
+        HostLobby(gameMapSceneName);
     }
 
     private void ResolveMapSelectScreen()
@@ -156,125 +152,23 @@ public class MenuController : MonoBehaviour
 
     private void OnMapSelectedForHosting(string selectedSceneName)
     {
-        StartHostingGame(string.IsNullOrEmpty(selectedSceneName) ? gameMapSceneName : selectedSceneName);
+        HostLobby(string.IsNullOrEmpty(selectedSceneName) ? gameMapSceneName : selectedSceneName);
     }
 
-    private void StartHostingGame(string selectedSceneName)
+    // The map is chosen first; the lobby then gathers the players for it.
+    private void HostLobby(string mapSceneName)
     {
-        if (networkManager == null) return;
-        if (isStartingHost) return;
-        if (!Application.CanStreamedLevelBeLoaded(selectedSceneName))
+        if (networkManager == null || networkManager.ServerManager.Started) return;
+        if (!Application.CanStreamedLevelBeLoaded(mapSceneName))
         {
-            Debug.LogError($"MenuController: map '{selectedSceneName}' is not in the build's scene list.");
+            Debug.LogError($"MenuController: map '{mapSceneName}' is not in the build's scene list.");
             return;
         }
-        isStartingHost = true;
 
-        MenuCoroutineRunner.Run(StartHostAfterMapLoad(selectedSceneName));
-    }
-
-    private IEnumerator StartHostAfterMapLoad(string selectedSceneName)
-    {
-        Debug.Log($"Hosting Game on map: {selectedSceneName}...");
-        networkManager.ServerManager.StartConnection();
-
-        // Wait until the server is actually active
-        while (networkManager != null && !networkManager.ServerManager.Started)
-        {
-            yield return null;
-        }
-
-        if (networkManager == null || string.IsNullOrEmpty(selectedSceneName))
-        {
-            isStartingHost = false;
-            yield break;
-        }
-
-        bool loadFinished = false;
-        bool loadSucceeded = false;
-        Action<SceneLoadEndEventArgs> loadEndHandler = args =>
-        {
-            if (!args.QueueData.AsServer)
-                return;
-
-            loadFinished = true;
-            loadSucceeded = DidLoadScene(args, selectedSceneName);
-        };
-
-        Debug.Log($"Server started! Loading scene before host client joins: {selectedSceneName}...");
-        networkManager.SceneManager.OnLoadEnd += loadEndHandler;
-
-        SceneLookupData lookup = new SceneLookupData(selectedSceneName);
-        SceneLoadData sld = new SceneLoadData(lookup);
-        // Global load keeps host and future joining clients on the same map.
-        sld.ReplaceScenes = ReplaceOption.All;
-        sld.PreferredActiveScene = new PreferredScene(lookup);
-        networkManager.SceneManager.LoadGlobalScenes(sld);
-
-        const int maxWaitFrames = 600;
-        int waitedFrames = 0;
-        while (!loadFinished && waitedFrames < maxWaitFrames)
-        {
-            if (UnitySceneManager.GetSceneByName(selectedSceneName).isLoaded)
-            {
-                loadFinished = true;
-                loadSucceeded = true;
-                break;
-            }
-
-            waitedFrames++;
-            yield return null;
-        }
-
-        networkManager.SceneManager.OnLoadEnd -= loadEndHandler;
-
-        if (!loadSucceeded)
-        {
-            Debug.LogError($"MenuController: Timed out or failed while loading map '{selectedSceneName}'. Host client will not start in the menu scene.");
-            isStartingHost = false;
-            yield break;
-        }
-
-        if (menuCanvas != null) menuCanvas.SetActive(false);
-
-        Debug.Log($"Map '{selectedSceneName}' loaded. Starting local host client...");
-        networkManager.ClientManager.StartConnection();
-    }
-
-    private static bool DidLoadScene(SceneLoadEndEventArgs args, string sceneName)
-    {
-        for (int i = 0; i < args.LoadedScenes.Length; i++)
-        {
-            if (args.LoadedScenes[i].name == sceneName)
-                return true;
-        }
-
-        for (int i = 0; i < args.SkippedSceneNames.Length; i++)
-        {
-            if (args.SkippedSceneNames[i] == sceneName)
-                return true;
-        }
-
-        return UnitySceneManager.GetSceneByName(sceneName).isLoaded;
-    }
-
-    private sealed class MenuCoroutineRunner : MonoBehaviour
-    {
-        private static MenuCoroutineRunner instance;
-
-        public static void Run(IEnumerator routine)
-        {
-            if (routine == null)
-                return;
-
-            if (instance == null)
-            {
-                GameObject runnerObject = new GameObject("Menu Coroutine Runner");
-                DontDestroyOnLoad(runnerObject);
-                instance = runnerObject.AddComponent<MenuCoroutineRunner>();
-            }
-
-            instance.StartCoroutine(routine);
-        }
+        Debug.Log($"Hosting a lobby for map: {mapSceneName}...");
+        if (mapSelectScreen != null)
+            mapSelectScreen.Hide();
+        GameSession.HostLobby(networkManager, LobbySettings.Default(mapSceneName, $"{Lobby.LocalPlayerName}'s game"));
+        HideMenu();
     }
 }

@@ -9280,6 +9280,7 @@ MonoBehaviour:
         speedShare: 0.5
       jetpack:
         enabled: 1
+        requiresFuel: 1
         duration: 1.5
         holdDelay: 0.2
         acceleration: 30

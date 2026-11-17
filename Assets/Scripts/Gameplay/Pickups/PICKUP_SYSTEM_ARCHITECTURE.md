@@ -1,58 +1,82 @@
-# Pickup Upgrade System
+# Pickups
 
-## Runtime Shape
+## Pieces
 
-- `PickupSpawnLocation` is a scene marker. Each marker owns its spawn interval and a pool of `PickupDefinition` assets that are valid at that location.
-- `PickupSpawnDirector` owns timers. On the server, it chooses from each location pool, instantiates the chosen pickup prefab, and FishNet-spawns it when the prefab has a `NetworkObject`.
-- `PickupWorldItem` is the visible pickup. It bobs and spins, listens for trigger contact, resolves the player target, applies the configured effect, then despawns or destroys itself.
-- `PickupDefinition` is the asset designers pick in spawn pools. It names the upgrade type, points at the pickup prefab, and references a `PickupEffectDefinition`.
-- `PickupEffectDefinition` is the extension point for concrete effects. Stamina upgrades, health pickups, timed buffs, and future powerups should each be separate ScriptableObject subclasses.
+- `PickupSpawnLocation`: a scene marker with a spawn interval and a pool of `PickupDefinition` assets it may spawn.
+- `PickupSpawnDirector`: owns the timers. On the host it picks from each pool, instantiates the definition's prefab and spawns it through FishNet. Auto-created in any scene that has a location.
+- `PickupWorldItem`: the pickup in the world. Applies its definition's effect to whoever claims it, then despawns.
+- `PickupDefinition`: what designers put in pools. Names the pickup, its prefab, its effect and how it is claimed.
+- `PickupEffectDefinition`: what claiming does. One ScriptableObject subclass per kind of effect.
 
-## Setup Flow
+## Claiming
 
-1. Add a `PickupSpawnDirector` to a scene or networked scene service object.
-2. Add `PickupSpawnLocation` markers at preset spawn positions.
-3. Create `PickupDefinition` assets through `Assets/Create/GAUNTLET/Pickups/Pickup Definition`.
-4. Assign each location a pool of pickup definitions and tune its interval.
-5. Give pickup prefabs a trigger collider and `PickupWorldItem`. For multiplayer pickup prefabs, also add/register a FishNet `NetworkObject`.
+`PickupDefinition.claimMode` is `TouchOrPunch` (default), `Touch` or `Punch`.
 
-## Multiplayer Prefab Setup
+- Touch: the player's collider is inside the pickup's trigger. A player who could not use it on entering (full health) takes it as soon as they can, without leaving and re-entering.
+- Punch: the punch's hitbox overlaps the pickup's trigger during the lunge. The punch does not stop on a pickup. A `Punch` pickup does nothing when walked through.
 
-Networked pickups should use a real prefab, not a raw imported `.obj` or `.fbx` model asset. The prefab root should contain:
+Punching goes through `IPunchable` (`Gameplay/Combat/IPunchable.cs`). `SurfCharacter` calls `TryPunch` on every `IPunchable` its punch hitbox overlaps, on the host, on layers in `SurfCharacter.punchableLayers` (everything by default). Anything else that should react to a punch, such as an objective, implements the same interface; nothing else is needed. The slam's shockwave and the rocket do not punch.
 
-- `PickupWorldItem`
-- A trigger collider, usually `SphereCollider`
-- FishNet `NetworkObject`
-- A visible mesh or child visual
+Claims are resolved on the host only. The owner sees the result in the next reconcile.
 
-After creating the prefab, add its root `NetworkObject` to `Assets/DefaultPrefabObjects.asset`, then assign the prefab root to the `Pickup Definition` asset's `Pickup Prefab` field.
+## Model and hitbox
 
-Current network-ready pickup prefabs live in `Assets/Prefabs/Pickups`.
+The prefab root holds the trigger, the `NetworkObject` and `PickupWorldItem`, and stays where it was spawned. The model is a child (`visual`) that bobs and spins.
 
-## Next Effect Classes
+With `fitTriggerToVisual` on (default) the trigger is a vertical capsule measured from the model's mesh vertices: as wide as the model's widest point from the root's vertical axis, and as tall as the model plus `floatAmplitude` above and below. So it matches the model through the spin, and covers it wherever it is in its bob on any peer (each peer bobs on its own clock, which is why the trigger does not bob). `triggerPadding` adds reach; zero is the model's own size. Swap the model and the trigger follows; nothing is set by hand. A mesh imported without Read/Write is measured by its bounding box, which is too wide for a round model, so enable Read/Write on pickup meshes.
 
-- `StaminaRegenUpgradeEffectDefinition` increases `movementConfig.staminaRegenRate`.
-- `MaxStaminaUpgradeEffectDefinition` increases `movementConfig.maxStamina`, defaulting to +2.
-- `StaminaRefillEffectDefinition` replenishes `moveData.stamina`.
-- `HealthPickupEffectDefinition` uses `context.Target.NetworkedCharacter.TryRestoreHealth(...)`.
-- Timed buffs should store active state on a player-owned component, not on the pickup instance, because the pickup disappears after collection.
+With `fitTriggerToVisual` off, the collider on the prefab is used as authored.
 
-## Health Pickup Setup
+## Placeholder pickups
 
-1. Create a health effect asset through `Assets/Create/GAUNTLET/Pickups/Effects/Health Pickup`.
-2. Set `Heal Amount` to the number of health pips restored.
-3. Leave `Consume At Full Health` disabled if full-health players should not use the pickup.
-4. Create a `Pickup Definition` asset and set `Upgrade Kind` to `Health Pickup`.
-5. Assign the health effect asset to that pickup definition's `Effect` field.
-6. Assign a pickup prefab or let the director use its default/fallback visual.
-7. Add the health pickup definition to any `PickupSpawnLocation` pool that should be able to spawn it.
+`Tools > Pickups > Build Placeholder Pickups` (`Assets/Editor/Pickups/PickupPlaceholderBuilder.cs`) builds one capsule prefab per pickup with its own colour, plus its material, effect and definition, and registers the prefabs with FishNet. It only creates what is missing, so tuned assets are not overwritten. To add a pickup, add a line to its `Pickups` table and run it.
 
-## Stamina Pickup Setup
+| Pickup | Colour | Effect |
+|---|---|---|
+| Health | green | +1 health |
+| Stamina Regen | yellow | stamina regenerates faster, permanently |
+| Max Stamina | orange | +2 max stamina, permanently |
+| Fast Melee | red | melee cooldown halved for 20 s |
+| Shield Pierce | purple | punches damage through shields for 20 s |
+| Parry Boost | cyan | parry cooldown halved and parry window 1.5x for 20 s |
+| Parry Break | pink | the next punch goes through a parry and ends it |
+| Jetpack | white | 6 s of jetpack fuel (adds up to 12 s) |
+| Shield | blue | absorbs the next hit, for 30 s |
 
-Create one effect asset per behavior:
+Prefabs are in `Assets/Prefabs/Pickups/`, materials in `Assets/Art/Materials/Pickups/`, the new definitions and effects in `Assets/Data/Pickups/`. The three older definitions (`HealthDef`, `regen`, `maxStamm`) are still under `Assets/Art/Pickups/` and now point at the capsule prefabs.
 
-- Regen upgrade: `Assets/Create/GAUNTLET/Pickups/Effects/Stamina Regen Upgrade`.
-- Max stamina upgrade: `Assets/Create/GAUNTLET/Pickups/Effects/Max Stamina Upgrade`.
-- Refill: `Assets/Create/GAUNTLET/Pickups/Effects/Stamina Refill`.
+The gym (`Assets/Scenes/Dev/BlockoutGym.unity`) has a PICKUPS station: one spawn point per definition, in a row at the back of the level (the far end of the floor from the spawns), respawning 3 s after being taken. `GAUNTLET > Blockout > Add Pickup Station To Open Scene` rebuilds it from the definitions in the project, so run it again after adding a pickup.
 
-Then create one `Pickup Definition` for each stamina pickup variant and assign the matching effect asset to its `Effect` field. Add whichever variants a location should offer to that `PickupSpawnLocation` pool.
+## Buffs
+
+The six ability pickups all use `BuffPickupEffectDefinition`. Each buff is state in `MoveData`, so it is predicted, reconciled and rolled back with the player. The rules are in `Player/Movement/PickupBuffs.cs`.
+
+Tuning is split in two:
+
+- On the effect asset: which buff, `durationSeconds` (zero is no time limit), `amount` (charges for Parry Break and Shield, seconds of fuel for Jetpack), `stacking` (`Refresh` tops up, `Add` accumulates) and `cap`.
+- On the player prefab, Movement Config > Pickup Buffs (`PickupBuffConfig`): how strong the buffs are (`meleeCooldownMultiplier`, `parryCooldownMultiplier`, `parryDurationMultiplier`), `parryBreakSpentOnMiss`, and `keepOnDeath`.
+
+| Buff | State | Rule |
+|---|---|---|
+| MeleeCooldown | `meleeCooldownBuffTimer` | The melee cooldown (punch and slam share it) runs down faster while active. Applies to a cooldown already running. |
+| ParryBoost | `parryBuffTimer` | The parry cooldown runs down faster and a parry started while active lasts longer. |
+| ParryBreak | `parryBreakCharges`, `parryBreakTimer` | A punch that lands on a parrying player ends the parry and damages them instead of being reflected. One charge per punch, spent when the lunge ends (hit or miss, unless `parryBreakSpentOnMiss` is off). |
+| ShieldPierce | `shieldPierceTimer` | Punches damage a shielded player and leave the shield's charges alone. |
+| Shield | `shieldCharges`, `shieldTimer` | A hit that would damage the player uses a charge instead. That includes blasts and damage reflected by a parry. |
+| Jetpack | `jetpackFuel` | With `JetpackConfig.requiresFuel` on (it is, on the player prefab) the jetpack only works with fuel, and thrusting burns it. The once-per-airtime `duration` still applies. With it off every player has the jetpack and fuel is ignored. |
+
+Parry Break and Shield Pierce apply to the punch only, not to the slam's shockwave or the rocket.
+
+Buffs are dropped on respawn because a respawn builds a fresh `MoveData`; `keepOnDeath` copies them over. The stamina upgrades are separate and always kept.
+
+Shield, parry break and shield pierce are decided where hits are, in `NetworkedCharacter.PlayerHurtboxComponent_OnTakeHit` on the host. There is no effect or sound for any buff yet; the local player's active buffs are listed in the ability readout (`AbilityVisuals`, bottom left).
+
+## Adding a pickup
+
+A new buff kind: add it to `PickupBuffKind`, its state to `MoveData` (and the four places `MOVEMENT.md` lists under "Adding or changing state"), its grant and tick to `PickupBuffs`, and read it where it applies.
+
+Any other effect: subclass `PickupEffectDefinition`. Change the player through `MoveData` or `NetworkedCharacter`, never `MovementConfig`. Anything that outlives the pickup has to live on the player, because the pickup is gone once claimed.
+
+## Multiplayer prefab rules
+
+A pickup prefab needs `PickupWorldItem`, a `NetworkObject`, and a model. It has to be listed in `Assets/DefaultPrefabObjects.asset`; FishNet's generator does that when the prefab is imported, and the builder forces it. FishNet shows a networked object only to connections that are in the object's scene. The director moves each pickup into its spawn location's scene, and when a map is played directly (Play pressed with the map open) `GameSession` puts each connection in the map scene; without that the host spawns pickups it cannot see. A client cannot tell pickups apart by their definition (only the host has it), so each pickup needs its own prefab for the look.

@@ -16,7 +16,9 @@ namespace GAUNTLET.Networking
     ///
     /// It runs when the player is started with -server (any build, normally together with
     /// -batchmode -nographics) or in a Unity Dedicated Server build, where no flag is needed.
-    /// Arguments: -port &lt;n&gt;, -map &lt;scene name&gt;, -maxplayers &lt;n&gt;.
+    /// Arguments: -port &lt;n&gt;, -map &lt;scene name&gt;, -maxplayers &lt;n&gt;, -name &lt;text&gt;,
+    /// -teams &lt;n&gt;, -friendlyfire, -palette &lt;n&gt;, -nodiscovery (DedicatedServerOptions).
+    /// There is no lobby phase: the match runs from the start and clients drop in.
     /// </summary>
     public sealed class DedicatedServer : MonoBehaviour
     {
@@ -96,8 +98,11 @@ namespace GAUNTLET.Networking
 
             if (_options.Port.HasValue)
                 transport.SetPort(_options.Port.Value);
-            if (_options.MaxPlayers.HasValue)
-                transport.SetMaximumClients(_options.MaxPlayers.Value);
+
+            // The session's rules, the player limit among them, and whether it answers LAN
+            // searches. After the stop above, which clears them.
+            Lobby lobby = Lobby.Instance;
+            lobby.ServerConfigure(_options.ToLobbySettings(), _options.Advertise);
 
             if (!Application.CanStreamedLevelBeLoaded(_options.Map))
             {
@@ -155,6 +160,9 @@ namespace GAUNTLET.Networking
                 yield break;
             }
 
+            // No lobby phase: whoever connects is spawned into the match.
+            lobby.ServerBeginMatch(UnitySceneManager.GetSceneByName(_options.Map));
+
             if (_ownsProcess)
             {
                 // Nothing is rendered, so nothing else paces the loop. Without a cap the
@@ -165,8 +173,12 @@ namespace GAUNTLET.Networking
             }
 
             Ready = true;
-            Debug.Log($"[DedicatedServer] Ready. port={transport.GetPort()} (UDP), map={_options.Map}, " +
-                      $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={transport.GetMaximumClients()}.");
+            LobbySettings rules = lobby.Settings;
+            Debug.Log($"[DedicatedServer] Ready. name='{rules.name}', port={transport.GetPort()} (UDP), map={_options.Map}, " +
+                      $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={transport.GetMaximumClients()}, " +
+                      $"teams={(LobbyRules.TeamsEnabled(rules.teamCount) ? rules.teamCount.ToString() : "free-for-all")}, " +
+                      $"friendlyFire={rules.friendlyFire}, palette={rules.palette}, " +
+                      $"lanDiscovery={(_options.Advertise ? $"UDP {LanDiscovery.Port}" : "off")}.");
         }
 
         private void OnRemoteConnectionState(NetworkConnection connection, RemoteConnectionStateArgs args)

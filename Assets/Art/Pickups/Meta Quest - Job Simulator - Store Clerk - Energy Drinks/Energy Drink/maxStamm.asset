@@ -12,9 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4b84faed9c3f4888acc7a9b2c4023f0d, type: 3}
   m_Name: maxStamm
   m_EditorClassIdentifier: GAUTNLET.Game::GAUNTLET.Gameplay.Pickups.PickupDefinition
-  pickupId: pickup
-  displayName: Pickup
+  pickupId: max_stamina
+  displayName: Max Stamina
   upgradeKind: 0
-  pickupPrefab: {fileID: 6365114400519097471, guid: bea63b8cd76caf648bda625a00ab0980, type: 3}
+  claimMode: 0
+  pickupPrefab: {fileID: 1268493131695176409, guid: 9f8a883c4355c0840ae6330ec9f9992e, type: 3}
   effect: {fileID: 11400000, guid: ec6c4ab37a8323142b56088e4d36af31, type: 2}
   consumeWhenEffectMissing: 1

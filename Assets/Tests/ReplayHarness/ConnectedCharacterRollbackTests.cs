@@ -129,6 +129,25 @@ namespace Fragsurf.ReplayHarness {
             Assert.Greater(checkedReplayTicks, 20);
             Assert.IsEmpty(failures, string.Join("\n", failures));
             Assert.Greater(_clientPlayer.CurrentPosition.x, 29f, "Old-life traffic must not undo respawn.");
+
+            // Pickup buffs are granted on the server and reach the owner in the reconcile payload.
+            MoveData granted = _serverPlayer.CurrentMoveData;
+            PickupBuffs.Grant(granted, PickupBuffKind.Shield, 0f, 2f);
+            PickupBuffs.Grant(granted, PickupBuffKind.ParryBreak, 0f, 3f);
+            PickupBuffs.Grant(granted, PickupBuffKind.Jetpack, 0f, 4f);
+            PickupBuffs.Grant(granted, PickupBuffKind.MeleeCooldown, 0f, 0f);
+            PickupBuffs.Grant(granted, PickupBuffKind.ParryBoost, 0f, 0f);
+            PickupBuffs.Grant(granted, PickupBuffKind.ShieldPierce, 0f, 0f);
+            yield return new WaitForSecondsRealtime(1f);
+            MoveData received = _clientPlayer.CurrentMoveData;
+            Assert.AreEqual(2, received.shieldCharges, "Pickup buffs must cross the real network.");
+            Assert.AreEqual(PickupBuffs.Unlimited, received.shieldTimer);
+            Assert.AreEqual(3, received.parryBreakCharges);
+            Assert.AreEqual(PickupBuffs.Unlimited, received.parryBreakTimer);
+            Assert.AreEqual(4f, received.jetpackFuel);
+            Assert.AreEqual(PickupBuffs.Unlimited, received.meleeCooldownBuffTimer);
+            Assert.AreEqual(PickupBuffs.Unlimited, received.parryBuffTimer);
+            Assert.AreEqual(PickupBuffs.Unlimited, received.shieldPierceTimer);
         }
 
         private NetworkManager MakeManager(string name) {

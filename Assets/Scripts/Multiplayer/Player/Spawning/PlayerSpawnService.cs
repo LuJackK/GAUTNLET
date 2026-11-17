@@ -1,9 +1,9 @@
 using System.Collections;
 using System.Collections.Generic;
-using FishNet;
+using System.Reflection;
+using FishNet.Component.Spawning;
 using FishNet.Connection;
 using FishNet.Managing;
-using FishNet.Managing.Scened;
 using FishNet.Object;
 using FishNet.Transporting;
 using Fragsurf.Movement;
@@ -12,30 +12,56 @@ using UnityEngine;
 namespace GAUNTLET.Networking
 {
     /// <summary>
-    /// Repositions spawned player objects onto validated map spawn points.
-    /// This runs server-side after FishNet finishes spawning the player object.
+    /// Gives each connection its character, on the server, once the match is running.
+    ///
+    /// A connection is spawned when all of this holds: the lobby says the match has begun, the
+    /// connection has loaded its start scenes, and FishNet has put it in the match scene. That
+    /// one rule covers everyone who was waiting in the lobby when the match started and everyone
+    /// who joins a match in progress. Nobody has a character during the lobby phase.
+    ///
+    /// The player prefab is still configured on the FishNet PlayerSpawner of the NetworkManager
+    /// prefab. This service reads it from there and removes that component, which would otherwise
+    /// spawn a character the moment a client connects, lobby or not.
+    ///
+    /// It also places the character (a spawn point of the player's team when the map has any),
+    /// dresses it in the player's colour, and respawns it.
     /// </summary>
     public class PlayerSpawnService : MonoBehaviour
     {
+        private const float SpawnWaitSeconds = 60f;
+
         public static bool AutoCreateEnabled { get; set; } = true;
         public static PlayerSpawnService Instance { get; private set; }
 
         [SerializeField] private NetworkManager networkManager;
-        [SerializeField] private PlayerMaterialManager playerMaterialManager;
         [SerializeField] private Vector3 fallbackSpawnPosition = new Vector3(-9.6f, 5.84f, -14.8f);
         [SerializeField] private Vector3 fallbackSpawnEuler = Vector3.zero;
         [SerializeField] private bool randomizeSpawnSelection = true;
-        [SerializeField] private bool logOwnershipDiagnostics = true;
+        [Tooltip("In a team match, spawn a player on their team's spawn points when the map has any. Off: any point.")]
+        [SerializeField] private bool useTeamSpawnPoints = true;
+        [SerializeField] private bool logSpawns = true;
 
-        private readonly List<Transform> _spawnPoints = new List<Transform>();
+        // Survives the service being recreated against a manager whose PlayerSpawner is already gone.
+        private static NetworkObject _lastPlayerPrefab;
+
+        private readonly List<SpawnPoint> _spawnPoints = new List<SpawnPoint>();
+        private readonly List<SpawnPoint> _candidates = new List<SpawnPoint>();
+        private readonly HashSet<int> _waitingToSpawn = new HashSet<int>();
+        private NetworkObject _playerPrefab;
+        private Lobby _lobby;
         private int _nextSpawnIndex;
-        private bool _callbacksRegistered;
         private bool _loggedMissingSpawnPoints;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoCreate()
         {
-            if (!AutoCreateEnabled)
+            EnsureCreated();
+        }
+
+        /// <summary>Creates the service if it should exist and does not.</summary>
+        public static void EnsureCreated()
+        {
+            if (!AutoCreateEnabled || !Application.isPlaying)
                 return;
 
             if (FindFirstObjectByType<PlayerSpawnService>() != null)
@@ -51,34 +77,12 @@ namespace GAUNTLET.Networking
             Instance = this;
             DontDestroyOnLoad(gameObject);
 
-            StartCoroutine(BindNetworkManagerWhenReady());
-        }
-
-        private IEnumerator BindNetworkManagerWhenReady()
-        {
-            while (networkManager == null)
-            {
-                networkManager = InstanceFinder.NetworkManager;
-                if (networkManager == null)
-                    yield return null;
-            }
-
-            RegisterCallbacks();
-            RefreshSpawnPoints();
-        }
-
-        private void RegisterCallbacks()
-        {
-            if (_callbacksRegistered || networkManager == null)
-                return;
-
-            networkManager.SceneManager.OnLoadEnd += SceneManager_OnLoadEnd;
-            networkManager.SceneManager.OnClientLoadedStartScenes += SceneManager_OnClientLoadedStartScenes;
-            networkManager.ServerManager.OnRemoteConnectionState += ServerManager_OnRemoteConnectionState;
-
-            _callbacksRegistered = true;
-            if (logOwnershipDiagnostics)
-                Debug.Log("PlayerSpawnService: Bound to NetworkManager and registered callbacks.");
+            _lobby = Lobby.Instance;
+            _lobby.ManagerBound += OnManagerBound;
+            _lobby.MatchStarted += OnMatchStarted;
+            _lobby.Changed += OnLobbyChanged;
+            if (_lobby.Manager != null)
+                OnManagerBound(_lobby.Manager);
         }
 
         private void OnDestroy()
@@ -86,131 +90,205 @@ namespace GAUNTLET.Networking
             if (Instance == this)
                 Instance = null;
 
-            if (!_callbacksRegistered || networkManager == null)
+            if (_lobby != null)
+            {
+                _lobby.ManagerBound -= OnManagerBound;
+                _lobby.MatchStarted -= OnMatchStarted;
+                _lobby.Changed -= OnLobbyChanged;
+            }
+
+            Unregister();
+        }
+
+        private void OnManagerBound(NetworkManager manager)
+        {
+            Unregister();
+            networkManager = manager;
+            if (manager == null)
                 return;
 
-            networkManager.SceneManager.OnLoadEnd -= SceneManager_OnLoadEnd;
+            manager.SceneManager.OnClientLoadedStartScenes += SceneManager_OnClientLoadedStartScenes;
+            manager.ServerManager.OnRemoteConnectionState += ServerManager_OnRemoteConnectionState;
+            TakeOverSpawning(manager);
+
+            // A match that was declared before this service existed.
+            if (_lobby.IsServer && _lobby.Phase == LobbyPhase.InMatch)
+                OnMatchStarted();
+        }
+
+        private void Unregister()
+        {
+            StopAllCoroutines();
+            _waitingToSpawn.Clear();
+            if (networkManager == null)
+                return;
+
             networkManager.SceneManager.OnClientLoadedStartScenes -= SceneManager_OnClientLoadedStartScenes;
             networkManager.ServerManager.OnRemoteConnectionState -= ServerManager_OnRemoteConnectionState;
-
-            _callbacksRegistered = false;
         }
 
-        private void SceneManager_OnLoadEnd(SceneLoadEndEventArgs args)
+        // FishNet's PlayerSpawner spawns on connect and cannot be told to wait. It stays on the
+        // prefab as the place the player prefab is set; its one field has no getter.
+        private void TakeOverSpawning(NetworkManager manager)
         {
-            if (!args.QueueData.AsServer)
-                return;
+            PlayerSpawner spawner = manager.GetComponentInChildren<PlayerSpawner>(true);
+            if (spawner != null)
+            {
+                FieldInfo field = typeof(PlayerSpawner).GetField("_playerPrefab", BindingFlags.Instance | BindingFlags.NonPublic);
+                NetworkObject prefab = field != null ? field.GetValue(spawner) as NetworkObject : null;
+                if (prefab != null)
+                    _lastPlayerPrefab = prefab;
+                // Destroy takes effect at the end of the frame; until then it has nothing to spawn.
+                spawner.SetPlayerPrefab(null);
+                Destroy(spawner);
+            }
 
-            RefreshSpawnPoints();
+            _playerPrefab = _lastPlayerPrefab;
+            if (_playerPrefab == null)
+                Debug.LogError("PlayerSpawnService: no player prefab. Set it on the PlayerSpawner of the NetworkManager prefab.");
         }
+
+        ///// Spawning /////
 
         private void SceneManager_OnClientLoadedStartScenes(NetworkConnection conn, bool asServer)
         {
-            if (!asServer)
+            if (asServer)
+                QueueSpawn(conn);
+        }
+
+        private void OnMatchStarted()
+        {
+            if (networkManager == null || !networkManager.IsServerStarted)
                 return;
 
-            LogConnectionSnapshot(conn, "OnClientLoadedStartScenes");
-            LogAllNetworkedCharacterOwnership("OnClientLoadedStartScenes");
-
-            StartCoroutine(RepositionWhenReady(conn));
+            RefreshSpawnPoints();
+            foreach (NetworkConnection conn in networkManager.ServerManager.Clients.Values)
+                QueueSpawn(conn);
         }
 
         private void ServerManager_OnRemoteConnectionState(NetworkConnection conn, RemoteConnectionStateArgs args)
         {
-            if (args.ConnectionState == RemoteConnectionState.Stopped)
-            {
+            if (args.ConnectionState == RemoteConnectionState.Stopped && logSpawns)
                 Debug.Log($"PlayerSpawnService: Client {conn.ClientId} disconnected.");
-                ResolvePlayerMaterialManager(createIfMissing: false)?.UnregisterPlayer(conn.ClientId);
-            }
         }
 
-        private IEnumerator RepositionWhenReady(NetworkConnection conn)
+        private void QueueSpawn(NetworkConnection conn)
         {
-            const int maxFrames = 120;
-            int waited = 0;
-
-            while (conn != null && ResolveConnectionPlayerObject(conn) == null && waited < maxFrames)
-            {
-                waited++;
-                yield return null;
-            }
-
-            if (conn == null)
-            {
-                Debug.LogWarning("PlayerSpawnService: Connection became null while waiting for player object.");
-                yield break;
-            }
-
-            NetworkObject playerObject = ResolveConnectionPlayerObject(conn);
-            if (playerObject == null)
-            {
-                Debug.LogWarning($"PlayerSpawnService: Could not resolve owned player object for client {conn.ClientId}. Owned objects={conn.Objects.Count}.");
-                LogConnectionSnapshot(conn, "ResolveFailed");
-                yield break;
-            }
-
-            // Safe ownership repair: only for remote player objects (not host's own object).
-            // IMPORTANT: Skip repair if this is the host's connection and it already owns the object.
-            // This prevents ownership churn on the host's client object.
-            bool isHostOwnObject = conn.IsHost && playerObject.Owner == conn;
-            if (playerObject == conn.FirstObject && playerObject.Owner != conn && !isHostOwnObject)
-            {
-                int priorOwner = playerObject.Owner != null && playerObject.Owner.IsValid ? playerObject.Owner.ClientId : -1;
-                Debug.LogWarning($"PlayerSpawnService: FirstObject ownership mismatch for conn={conn.ClientId} (IsHost={conn.IsHost}). objectId={playerObject.ObjectId}, priorOwner={priorOwner}. Reassigning ownership.");
-                playerObject.GiveOwnership(conn);
-            }
-
-            if (logOwnershipDiagnostics)
-            {
-                int ownerId = playerObject.Owner != null && playerObject.Owner.IsValid ? playerObject.Owner.ClientId : -1;
-                Debug.Log($"PlayerSpawnService: Resolved player object for conn={conn.ClientId}. objectId={playerObject.ObjectId}, ownerId={ownerId}, firstObjectMatch={(conn.FirstObject == playerObject)}");
-            }
-
-            Transform playerTransform = playerObject.transform;
-            GetSpawnPose(out Vector3 position, out Quaternion rotation);
-            NetworkedCharacter networkedCharacter = playerObject.GetComponent<NetworkedCharacter>();
-            if (networkedCharacter != null)
-            {
-                AssignLobbyMaterial(conn, networkedCharacter);
-                networkedCharacter.ApplyAuthoritativeSpawnPoseServer(position, rotation);
-            }
-            else
-            {
-                playerTransform.SetPositionAndRotation(position, rotation);
-            }
-
-            Debug.Log($"PlayerSpawnService: Spawned client {conn.ClientId} at {position}.");
-            LogConnectionSnapshot(conn, "PostReposition");
-            LogAllNetworkedCharacterOwnership($"PostReposition conn={conn.ClientId}");
+            // In the lobby nobody is spawned; the start of the match queues everyone.
+            if (conn == null || !conn.IsActive || _lobby.Phase != LobbyPhase.InMatch)
+                return;
+            if (_waitingToSpawn.Add(conn.ClientId))
+                StartCoroutine(SpawnWhenReady(conn));
         }
 
-        private NetworkObject ResolveConnectionPlayerObject(NetworkConnection conn)
+        private IEnumerator SpawnWhenReady(NetworkConnection conn)
+        {
+            int clientId = conn.ClientId;
+            float deadline = Time.realtimeSinceStartup + SpawnWaitSeconds;
+            try
+            {
+                while (true)
+                {
+                    if (!conn.IsActive || networkManager == null || !networkManager.IsServerStarted ||
+                        _lobby.Phase != LobbyPhase.InMatch)
+                        yield break;
+                    if (ResolveConnectionPlayerObject(conn) != null)
+                        yield break;
+
+                    // Spawned any earlier, the owner is sent its character while it is still
+                    // loading the map and has nowhere to put it.
+                    if (conn.IsAuthenticated && conn.LoadedStartScenes(true) && _lobby.MatchScene.IsValid() &&
+                        conn.Scenes.Contains(_lobby.MatchScene))
+                    {
+                        Spawn(conn);
+                        yield break;
+                    }
+
+                    if (Time.realtimeSinceStartup > deadline)
+                    {
+                        Debug.LogWarning($"PlayerSpawnService: client {clientId} did not finish loading '{_lobby.MatchScene.name}' " +
+                                         $"within {SpawnWaitSeconds:F0}s; no player was spawned for it.");
+                        yield break;
+                    }
+
+                    yield return null;
+                }
+            }
+            finally
+            {
+                _waitingToSpawn.Remove(clientId);
+            }
+        }
+
+        private void Spawn(NetworkConnection conn)
+        {
+            if (_playerPrefab == null)
+                return;
+
+            LobbyPlayer player = _lobby.ServerEnsurePlayer(conn);
+            RefreshSpawnPoints();
+            GetSpawnPose(player.team, out Vector3 position, out Quaternion rotation);
+
+            NetworkObject playerObject = networkManager.GetPooledInstantiated(_playerPrefab, position, rotation, true);
+            // Into the match scene, whichever scene happens to be active: that is where the
+            // other connections are, so that is where they can see it.
+            networkManager.ServerManager.Spawn(playerObject, conn, _lobby.MatchScene);
+
+            NetworkedCharacter character = playerObject.GetComponent<NetworkedCharacter>();
+            if (character != null)
+            {
+                ApplyAppearance(character, player);
+                character.ApplyAuthoritativeSpawnPoseServer(position, rotation);
+            }
+
+            if (logSpawns)
+                Debug.Log($"PlayerSpawnService: Spawned client {conn.ClientId} ('{player.name}', slot {player.slot}, " +
+                          $"{LobbyRules.TeamLabel(player.team)}) at {position}. objectId={playerObject.ObjectId}.");
+        }
+
+        private static NetworkObject ResolveConnectionPlayerObject(NetworkConnection conn)
         {
             if (conn == null)
                 return null;
 
-            // FishNet assigns FirstObject as the player's primary object.
-            // Trust this first when it points to a player object.
-            if (conn.FirstObject != null &&
-                conn.FirstObject.GetComponent<NetworkedCharacter>() != null)
-            {
+            if (conn.FirstObject != null && conn.FirstObject.GetComponent<NetworkedCharacter>() != null)
                 return conn.FirstObject;
-            }
 
             foreach (NetworkObject obj in conn.Objects)
             {
-                if (obj == null)
-                    continue;
-
-                if (obj.Owner != conn)
-                    continue;
-
-                if (obj.GetComponent<NetworkedCharacter>() != null)
+                if (obj != null && obj.Owner == conn && obj.GetComponent<NetworkedCharacter>() != null)
                     return obj;
             }
 
             return null;
         }
+
+        ///// Appearance /////
+
+        // A team or palette change in the lobby reaches characters that already exist.
+        private void OnLobbyChanged()
+        {
+            if (networkManager == null || !networkManager.IsServerStarted || _lobby.Phase != LobbyPhase.InMatch)
+                return;
+
+            foreach (NetworkConnection conn in networkManager.ServerManager.Clients.Values)
+            {
+                NetworkObject playerObject = ResolveConnectionPlayerObject(conn);
+                if (playerObject == null || !_lobby.TryGetPlayer(conn.ClientId, out LobbyPlayer player))
+                    continue;
+                NetworkedCharacter character = playerObject.GetComponent<NetworkedCharacter>();
+                if (character != null && character.IsServerInitialized)
+                    ApplyAppearance(character, player);
+            }
+        }
+
+        private void ApplyAppearance(NetworkedCharacter character, LobbyPlayer player)
+        {
+            LobbySettings settings = _lobby.Settings;
+            character.SetAppearanceServer(player.team, settings.palette, LobbyRules.ColorIndex(player, settings.teamCount));
+        }
+
+        ///// Spawn points /////
 
         private void RefreshSpawnPoints()
         {
@@ -220,7 +298,7 @@ namespace GAUNTLET.Networking
             foreach (SpawnPoint point in points)
             {
                 if (point != null && point.isActiveAndEnabled)
-                    _spawnPoints.Add(point.transform);
+                    _spawnPoints.Add(point);
             }
 
             if (_spawnPoints.Count == 0)
@@ -230,20 +308,14 @@ namespace GAUNTLET.Networking
                     Debug.LogWarning($"PlayerSpawnService: Spawn points discovered: 0. Falling back to configured position {fallbackSpawnPosition} / euler {fallbackSpawnEuler}. Ensure active SpawnPoint components exist in loaded server scenes.");
                     _loggedMissingSpawnPoints = true;
                 }
-                else if (logOwnershipDiagnostics)
-                {
-                    Debug.Log($"PlayerSpawnService: Spawn points still missing (0). Using fallback spawn pose.");
-                }
             }
             else
             {
                 _loggedMissingSpawnPoints = false;
-                if (logOwnershipDiagnostics)
-                    Debug.Log($"PlayerSpawnService: Spawn points discovered: {_spawnPoints.Count}.");
             }
         }
 
-        private void GetSpawnPose(out Vector3 position, out Quaternion rotation)
+        private void GetSpawnPose(int team, out Vector3 position, out Quaternion rotation)
         {
             if (_spawnPoints.Count == 0)
             {
@@ -252,20 +324,46 @@ namespace GAUNTLET.Networking
                 return;
             }
 
+            SelectCandidates(team);
+
             int index;
             if (randomizeSpawnSelection)
             {
-                index = Random.Range(0, _spawnPoints.Count);
+                index = Random.Range(0, _candidates.Count);
             }
             else
             {
-                index = _nextSpawnIndex;
-                _nextSpawnIndex = (_nextSpawnIndex + 1) % _spawnPoints.Count;
+                index = _nextSpawnIndex % _candidates.Count;
+                _nextSpawnIndex = (index + 1) % _candidates.Count;
             }
 
-            Transform spawn = _spawnPoints[index];
+            Transform spawn = _candidates[index].transform;
             position = spawn.position;
             rotation = spawn.rotation;
+        }
+
+        // A team's own points, else the points open to anyone, else every point: a map with no
+        // team points, or with none for this team, still spawns everybody.
+        private void SelectCandidates(int team)
+        {
+            _candidates.Clear();
+            bool teamMatch = useTeamSpawnPoints && team >= 0 && LobbyRules.TeamsEnabled(_lobby.Settings.teamCount);
+            if (teamMatch)
+            {
+                for (int i = 0; i < _spawnPoints.Count; i++)
+                    if (_spawnPoints[i].Team == team)
+                        _candidates.Add(_spawnPoints[i]);
+
+                if (_candidates.Count == 0)
+                {
+                    for (int i = 0; i < _spawnPoints.Count; i++)
+                        if (_spawnPoints[i].Team == SpawnPoint.AnyTeam)
+                            _candidates.Add(_spawnPoints[i]);
+                }
+            }
+
+            if (_candidates.Count == 0)
+                _candidates.AddRange(_spawnPoints);
         }
 
         public static bool TryGetInstance(out PlayerSpawnService spawnService)
@@ -287,147 +385,9 @@ namespace GAUNTLET.Networking
                 return false;
 
             RefreshSpawnPoints();
-            GetSpawnPose(out Vector3 position, out Quaternion rotation);
+            GetSpawnPose(networkedCharacter.Team, out Vector3 position, out Quaternion rotation);
             networkedCharacter.ApplyAuthoritativeSpawnPoseServer(position, rotation);
             return true;
-        }
-
-        private void AssignLobbyMaterial(NetworkConnection conn, NetworkedCharacter networkedCharacter)
-        {
-            if (conn == null || networkedCharacter == null || !networkedCharacter.IsServerInitialized)
-                return;
-
-            PlayerMaterialManager manager = ResolvePlayerMaterialManager(createIfMissing: true);
-            if (manager == null)
-                return;
-
-            int joinIndex = ResolveMaterialJoinIndex(conn);
-            joinIndex = manager.AssignMaterialForConnection(networkedCharacter, conn.ClientId, joinIndex);
-            if (logOwnershipDiagnostics)
-                Debug.Log($"PlayerSpawnService: Assigned material join index {joinIndex} to client {conn.ClientId}.", networkedCharacter);
-        }
-
-        private int ResolveMaterialJoinIndex(NetworkConnection conn)
-        {
-            if (conn == null)
-                return -1;
-
-            bool reserveHostSlot = networkManager != null && networkManager.IsHostStarted;
-            if (reserveHostSlot && conn.IsHost)
-                return 0;
-
-            List<NetworkConnection> remoteConnections = new List<NetworkConnection>();
-            if (networkManager != null && networkManager.ServerManager != null)
-            {
-                foreach (NetworkConnection candidate in networkManager.ServerManager.Clients.Values)
-                {
-                    if (candidate == null || !candidate.IsValid)
-                        continue;
-
-                    if (reserveHostSlot && candidate.IsHost)
-                        continue;
-
-                    remoteConnections.Add(candidate);
-                }
-            }
-
-            remoteConnections.Sort((left, right) => left.ClientId.CompareTo(right.ClientId));
-
-            for (int i = 0; i < remoteConnections.Count; i++)
-            {
-                if (remoteConnections[i].ClientId != conn.ClientId)
-                    continue;
-
-                return reserveHostSlot ? i + 1 : i;
-            }
-
-            int fallbackIndex = remoteConnections.Count;
-            return reserveHostSlot ? fallbackIndex + 1 : fallbackIndex;
-        }
-
-        private PlayerMaterialManager ResolvePlayerMaterialManager(bool createIfMissing)
-        {
-            if (playerMaterialManager != null)
-                return playerMaterialManager;
-
-            playerMaterialManager = PlayerMaterialManager.Instance;
-            if (playerMaterialManager != null)
-                return playerMaterialManager;
-
-            playerMaterialManager = FindFirstObjectByType<PlayerMaterialManager>();
-            if (playerMaterialManager != null)
-                return playerMaterialManager;
-
-            if (!createIfMissing)
-                return null;
-
-            playerMaterialManager = PlayerMaterialManager.GetOrCreate();
-            return playerMaterialManager;
-        }
-
-        private void LogConnectionSnapshot(NetworkConnection conn, string phase)
-        {
-            if (!logOwnershipDiagnostics || conn == null)
-                return;
-
-            int firstObjectId = conn.FirstObject != null ? conn.FirstObject.ObjectId : -1;
-            int firstOwnerId = (conn.FirstObject != null && conn.FirstObject.Owner != null && conn.FirstObject.Owner.IsValid)
-                ? conn.FirstObject.Owner.ClientId
-                : -1;
-
-            Debug.Log($"PlayerSpawnService: [{phase}] connId={conn.ClientId}, firstObjectId={firstObjectId}, firstOwnerId={firstOwnerId}, ownedCount={conn.Objects.Count}");
-
-            int inspected = 0;
-            foreach (NetworkObject obj in conn.Objects)
-            {
-                if (obj == null)
-                    continue;
-
-                int ownerId = obj.Owner != null && obj.Owner.IsValid ? obj.Owner.ClientId : -1;
-                bool hasNetworkedCharacter = obj.GetComponent<NetworkedCharacter>() != null;
-                Debug.Log($"PlayerSpawnService:   [{phase}] connId={conn.ClientId} ownsList objectId={obj.ObjectId}, ownerId={ownerId}, hasNetworkedCharacter={hasNetworkedCharacter}, name={obj.name}");
-
-                inspected++;
-                if (inspected >= 8)
-                    break;
-            }
-        }
-
-        private void LogAllNetworkedCharacterOwnership(string phase)
-        {
-            if (!logOwnershipDiagnostics)
-                return;
-
-            NetworkedCharacter[] chars = FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None);
-            Debug.Log($"PlayerSpawnService: [{phase}] NetworkedCharacter count={chars.Length}");
-
-            for (int i = 0; i < chars.Length; i++)
-            {
-                NetworkedCharacter nc = chars[i];
-                if (nc == null)
-                    continue;
-
-                NetworkObject nob = nc.GetComponent<NetworkObject>();
-                LocalInputCollector collector = nc.GetComponent<LocalInputCollector>();
-                PlayerAiming aiming = nc.GetComponentInChildren<PlayerAiming>(true);
-
-                int objectId = nob != null ? nob.ObjectId : -1;
-                int ownerId = (nob != null && nob.Owner != null && nob.Owner.IsValid) ? nob.Owner.ClientId : -1;
-                int firstObjectOwnerId = -1;
-                bool ownerMatchesFirstObject = false;
-
-                if (nob != null && nob.Owner != null && nob.Owner.IsValid)
-                {
-                    NetworkConnection ownerConn = nob.Owner;
-                    firstObjectOwnerId = (ownerConn.FirstObject != null && ownerConn.FirstObject.Owner != null && ownerConn.FirstObject.Owner.IsValid)
-                        ? ownerConn.FirstObject.Owner.ClientId
-                        : -1;
-                    ownerMatchesFirstObject = ownerConn.FirstObject == nob;
-                }
-
-                Debug.Log(
-                    $"PlayerSpawnService:   [{phase}] objectId={objectId}, ownerId={ownerId}, ownerMatchesFirstObject={ownerMatchesFirstObject}, firstObjectOwnerId={firstObjectOwnerId}, isServerInit={nc.IsServerInitialized}, isClientInit={nc.IsClientInitialized}, isOwnerLocal={nc.IsOwner}, inputCollectorEnabled={(collector != null && collector.enabled)}, aimingEnabled={(aiming != null && aiming.enabled)}, name={nc.name}");
-            }
         }
     }
 }

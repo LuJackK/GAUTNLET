@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b84faed9c3f4888acc7a9b2c4023f0d, type: 3}
+  m_Name: JetpackPickup
+  m_EditorClassIdentifier: GAUTNLET.Game::GAUNTLET.Gameplay.Pickups.PickupDefinition
+  pickupId: jetpack
+  displayName: Jetpack
+  upgradeKind: 3
+  claimMode: 0
+  pickupPrefab: {fileID: 816660778049969120, guid: ce6c63bc264540c47a8a38843094238a, type: 3}
+  effect: {fileID: 11400000, guid: 66245ff49c6c9b240aade3e56d341e54, type: 2}
+  consumeWhenEffectMissing: 1

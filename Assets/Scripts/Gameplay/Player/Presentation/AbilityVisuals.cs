@@ -96,8 +96,8 @@ namespace Fragsurf.Movement {
             if (string.IsNullOrEmpty(_readout))
                 return;
             if (_style == null)
-                _style = new GUIStyle(GUI.skin.label) { fontSize = 14, richText = false };
-            GUI.Label(new Rect(12f, Screen.height - 110f, 520f, 100f), _readout, _style);
+                _style = new GUIStyle(GUI.skin.label) { fontSize = 14, richText = false, alignment = TextAnchor.LowerLeft };
+            GUI.Label(new Rect(12f, Screen.height - 250f, 520f, 240f), _readout, _style);
         }
 
         private void ShowBlast(Vector3 centre, float radius, Color color) {
@@ -139,8 +139,10 @@ namespace Fragsurf.Movement {
             if (abilities.jetpack.enabled) {
                 text.Append("Jetpack [hold Space]: ");
                 text.AppendLine(state.jetpackTimer > 0f ? $"{state.jetpackTimer:0.0}s" :
+                    abilities.jetpack.requiresFuel && !PickupBuffs.HasJetpackFuel(state) ? "no fuel" :
                     state.jetpackUsed ? "used" : "ready");
             }
+            PickupBuffs.AppendReadout(text, state);
             return text.ToString();
         }
 

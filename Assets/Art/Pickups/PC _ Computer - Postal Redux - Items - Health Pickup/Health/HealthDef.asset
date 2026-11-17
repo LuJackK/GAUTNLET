@@ -12,9 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4b84faed9c3f4888acc7a9b2c4023f0d, type: 3}
   m_Name: HealthDef
   m_EditorClassIdentifier: GAUTNLET.Game::GAUNTLET.Gameplay.Pickups.PickupDefinition
-  pickupId: pickup
-  displayName: Pickup
+  pickupId: health
+  displayName: Health
   upgradeKind: 1
-  pickupPrefab: {fileID: 6771426403726085326, guid: 49d8b8c0ccf98a54991d078ba70ac0b4, type: 3}
+  claimMode: 0
+  pickupPrefab: {fileID: 100000, guid: e9f5f91cadbc4c11a6cb883911129093, type: 3}
   effect: {fileID: 11400000, guid: a648b6c8510c18347a7831c3a76c042a, type: 2}
   consumeWhenEffectMissing: 1

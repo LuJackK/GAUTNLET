@@ -7,8 +7,10 @@ namespace Fragsurf.Movement {
         // Advances the jetpack and returns whether it is thrusting this tick. It starts when jump
         // has stayed held for holdDelay after the last jump, once per airtime, and then lasts for
         // its duration. The air jump is blocked while jetpackTimer is above zero (DeadlockJumps).
+        // With requiresFuel it does nothing without fuel from a pickup, and thrust burns that fuel.
         private static bool UpdateJetpack(MoveData s, JetpackConfig jetpack, float dt) {
-            if (!jetpack.enabled || s.grounded) {
+            bool fuelled = !jetpack.requiresFuel || PickupBuffs.HasJetpackFuel(s);
+            if (!jetpack.enabled || s.grounded || !fuelled) {
                 s.jetpackTimer = 0f;
                 s.jetpackUsed = false;
                 return false;
@@ -21,6 +23,7 @@ namespace Fragsurf.Movement {
             if (s.jetpackTimer <= 0f) return false;
             bool thrusting = canThrust && s.wishJump;
             if (thrusting || jetpack.drainWhileReleased) s.jetpackTimer = Mathf.Max(0f, s.jetpackTimer - dt);
+            if (thrusting && jetpack.requiresFuel) s.jetpackFuel = Mathf.Max(0f, s.jetpackFuel - dt);
             return thrusting;
         }
 

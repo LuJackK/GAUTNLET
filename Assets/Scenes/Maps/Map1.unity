@@ -514,6 +514,12 @@ MonoBehaviour:
   pickupPool:
   - {fileID: 11400000, guid: f4779ac45f905ba46a0df76c74970218, type: 2}
   - {fileID: 11400000, guid: 935d1e3e09ff17047a182aadfb10873e, type: 2}
+  - {fileID: 11400000, guid: fc5126a12a9edd740b54dfce0fc9f84a, type: 2}
+  - {fileID: 11400000, guid: d304a982d8ebd794f8fbc55947c2ee1a, type: 2}
+  - {fileID: 11400000, guid: 4c14fdc00fcecb6428d5c8ca589ed4b2, type: 2}
+  - {fileID: 11400000, guid: db3116b2f9faa4c4981cf1dc489e2d90, type: 2}
+  - {fileID: 11400000, guid: 92f1c79cf66065b4b9d3b6d0d002b352, type: 2}
+  - {fileID: 11400000, guid: 77ea965a75fa8dd4089d3e63a8b79a11, type: 2}
   drawGizmo: 1
   gizmoColor: {r: 1, g: 0, b: 0.1303339, a: 1}
   gizmoRadius: 0.35
@@ -1276,6 +1282,12 @@ MonoBehaviour:
   pickupPool:
   - {fileID: 11400000, guid: 262958efdcaee344daa3e1d9d70ad4b9, type: 2}
   - {fileID: 11400000, guid: 935d1e3e09ff17047a182aadfb10873e, type: 2}
+  - {fileID: 11400000, guid: fc5126a12a9edd740b54dfce0fc9f84a, type: 2}
+  - {fileID: 11400000, guid: d304a982d8ebd794f8fbc55947c2ee1a, type: 2}
+  - {fileID: 11400000, guid: 4c14fdc00fcecb6428d5c8ca589ed4b2, type: 2}
+  - {fileID: 11400000, guid: db3116b2f9faa4c4981cf1dc489e2d90, type: 2}
+  - {fileID: 11400000, guid: 92f1c79cf66065b4b9d3b6d0d002b352, type: 2}
+  - {fileID: 11400000, guid: 77ea965a75fa8dd4089d3e63a8b79a11, type: 2}
   drawGizmo: 1
   gizmoColor: {r: 1, g: 0, b: 0.1303339, a: 1}
   gizmoRadius: 0.35
@@ -2193,6 +2205,12 @@ MonoBehaviour:
   randomizePoolSelection: 1
   pickupPool:
   - {fileID: 11400000, guid: 262958efdcaee344daa3e1d9d70ad4b9, type: 2}
+  - {fileID: 11400000, guid: fc5126a12a9edd740b54dfce0fc9f84a, type: 2}
+  - {fileID: 11400000, guid: d304a982d8ebd794f8fbc55947c2ee1a, type: 2}
+  - {fileID: 11400000, guid: 4c14fdc00fcecb6428d5c8ca589ed4b2, type: 2}
+  - {fileID: 11400000, guid: db3116b2f9faa4c4981cf1dc489e2d90, type: 2}
+  - {fileID: 11400000, guid: 92f1c79cf66065b4b9d3b6d0d002b352, type: 2}
+  - {fileID: 11400000, guid: 77ea965a75fa8dd4089d3e63a8b79a11, type: 2}
   drawGizmo: 1
   gizmoColor: {r: 1, g: 0, b: 0.1303339, a: 1}
   gizmoRadius: 0.35

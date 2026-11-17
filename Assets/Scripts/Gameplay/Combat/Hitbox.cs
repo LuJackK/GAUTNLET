@@ -46,7 +46,7 @@ namespace Fragsurf.Combat {
         public Hurtbox CheckHit(Vector3 attackerOrigin, MoveData attackerState, Hurtbox ownerHurtbox = null) {
             BuildQueryPose(attackerOrigin, attackerState, out Vector3 center, out Quaternion rotation);
 
-            Collider[] hits = GetOverlaps(center, rotation);
+            Collider[] hits = GetOverlaps(center, rotation, targetLayer);
             LogQuery(attackerOrigin, attackerState, center, rotation, hits, ownerHurtbox);
 
             foreach (var hit in hits) {
@@ -66,6 +66,13 @@ namespace Fragsurf.Combat {
             if (enableDebugLogging)
                 Debug.Log($"[Hitbox] {gameObject.name} found no valid hurtbox target. overlapCount={hits.Length}", this);
             return null;
+        }
+
+        // Every collider on the given layers inside the hitbox, for targets that are not
+        // hurtboxes (IPunchable). Same pose as CheckHit.
+        public Collider[] Overlaps(Vector3 attackerOrigin, MoveData attackerState, LayerMask layers) {
+            BuildQueryPose(attackerOrigin, attackerState, out Vector3 center, out Quaternion rotation);
+            return GetOverlaps(center, rotation, layers);
         }
 
         internal static Hurtbox ResolveHurtbox(Collider hit) {
@@ -141,7 +148,7 @@ namespace Fragsurf.Combat {
             center = attackerOrigin + (attackerRotation * localCenter);
         }
 
-        private Collider[] GetOverlaps(Vector3 center, Quaternion rotation) {
+        private Collider[] GetOverlaps(Vector3 center, Quaternion rotation, LayerMask targetLayer) {
             Collider[] hits;
             if (definition.shape == ShapeType.Box) {
                 hits = Physics.OverlapBox(center, definition.size / 2f, rotation, targetLayer, QueryTriggerInteraction.Collide);
@@ -154,7 +161,7 @@ namespace Fragsurf.Combat {
                 Vector3 rotatedForward = rotation * Vector3.forward;
                 List<Collider> filteredHits = new List<Collider>();
                 foreach (var hit in hits) {
-                    Vector3 closestPoint = hit.ClosestPoint(center);
+                    Vector3 closestPoint = ClosestPoint(hit, center);
                     Vector3 dirToTarget = (closestPoint - center).normalized;
                     float dot = Vector3.Dot(rotatedForward, dirToTarget);
                     
@@ -167,6 +174,14 @@ namespace Fragsurf.Combat {
                 hits = new Collider[0];
             }
             return hits;
+        }
+
+        // Collider.ClosestPoint only supports primitives and convex meshes. Level geometry can be
+        // in a query over other layers (Overlaps), so anything else is measured by its bounds.
+        private static Vector3 ClosestPoint(Collider collider, Vector3 point) {
+            bool supported = collider is BoxCollider || collider is SphereCollider || collider is CapsuleCollider ||
+                             (collider is MeshCollider mesh && mesh.convex);
+            return supported ? collider.ClosestPoint(point) : collider.bounds.ClosestPoint(point);
         }
 
         private void OnDrawGizmos() {
