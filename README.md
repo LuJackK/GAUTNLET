@@ -32,6 +32,7 @@ Everything the next tick depends on lives in `MoveData`. That is the rule that m
 | `Assets/Scenes/` | `MenuScreen`; `Maps/` (playable); `Dev/` (gym and test scenes); `Recovery/` (old editor recovery scenes; four of them reference the deleted FishNet demo NetworkManager and open with a missing prefab) |
 | `Assets/Art/`, `Assets/Audio/` | Models, materials, textures, shaders, animations; music and sound effects |
 | `Tools/NetcodeDiagnostics/` | `trace_report.py`, the capture analyzer |
+| `Tools/Server/` | Rented test server (setup, systemd unit, deploy) and tester builds on itch.io; see its `README.md` |
 | `Research/DeadlockMovement/` | Where the movement baseline comes from |
 
 Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the detail for that folder.
@@ -46,7 +47,10 @@ Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the
 ## Sessions, lobbies and teams
 
 - **Host** picks a map, then opens a lobby. Players join it, set their names and, in a team game, their team. The host sets the rules on the lobby screen: max players (2 to 32, default 8), teams (off, or 2 to 4), friendly fire, and the colour palette. **Start match** loads the map for everyone.
-- **Join** opens the server browser. Games on the local network show up by themselves (UDP broadcast on port 47777), with an address field for anything else (`address` or `address:port`).
+- **Join** opens the server browser. Games on the local network show up by themselves (UDP broadcast on port 47777), with an address field for anything else (`address` or `address:port`; a host name works as well as an IP).
+- **Join test server** connects to the rented test server, whose address is set once on the `TestServerConfig` component of the NetworkManager prefab (`-testserver host:port` overrides it, `-jointestserver` presses the button at start). The password field next to it is remembered and sent with every join. Setting up that server and giving testers a build: `Tools/Server/README.md`.
+- Every connection passes a login check first (`GauntletAuthenticator`): the same network protocol (`NetProtocol.Version`, bumped by hand when the network format changes), the same build (the git short hash, `-dirty` for uncommitted changes, shown in the menu's bottom-right corner; the editor is `editor` and may join any build of the same protocol, except a dedicated server without `-allowmismatch`), the join password if there is one, and room in the session. A refusal is shown on the menu with the reason ("The server runs build abc1234, you have def5678", "Wrong password", "The server is full"). A connection that has not passed within 5 seconds is dropped, and one address gets 5 attempts per 10 seconds. A player host sets the password on the lobby screen.
+- The server bounds every remote client's input before simulating it (stick range, pitch limit, yaw wrap, press edges, the sender's own character; `InputSanitizer`) and kicks a connection after 30 corrected frames. Input a real client produces passes unchanged.
 - Someone joining a match in progress is sent the map and spawned into it. A dedicated server has no lobby phase: its match runs from the start.
 - In a free-for-all each player wears their own colour of the palette (by lobby slot); in a team game everyone on a team wears the team's colour. With friendly fire off, hits from team-mates do no damage.
 - Palettes are on `PlayerMaterialManager` (NetworkManager prefab). With none authored, three are built in (Classic, Colour-blind safe, Neon). A colour with no materials of its own is made by recolouring the template player set (`PlayerColorizer`); Classic's blue and red are the authored sets.
@@ -63,7 +67,7 @@ Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the
 
 ## Running a dedicated server
 
-A server-only process has no local player. It listens, loads the map, and simulates whoever joins; clients find it in the Join screen's LAN list or by address.
+A server-only process has no local player. It listens, loads the map, and simulates whoever joins; clients join it by address (or with Join test server). It does not answer LAN searches unless started with `-lan`. To run one on a rented Linux machine, see `Tools/Server/README.md`.
 
 Any player build is a server when started with `-server`:
 
@@ -81,9 +85,13 @@ Builds/Server-Windows/GAUTNLET.exe -batchmode -nographics -server -logFile - -po
 | `-teams <n>` | 0 (free-for-all) | 0, or 2 to 4 |
 | `-friendlyfire` | off | Team-mates can hurt each other |
 | `-palette <n>` | 0 | Colour palette index |
-| `-nodiscovery` | | Do not answer LAN searches |
+| `-password <text>` | none | Join password. The `GAUNTLET_PASSWORD` environment variable does the same without putting it on the command line. Never logged |
+| `-lan` | off | Answer LAN searches (UDP 47777). Leave it off on an internet server |
+| `-nodiscovery` | | Do not answer LAN searches; the default now, kept so old command lines work, and wins over `-lan` |
+| `-allowmismatch` | off | Let editor clients past the build check (the protocol must still match) |
+| `-diagnostics` | off | Allow the paired capture tool's sockets and threads (development builds only; the capture tool does not exist in release builds) |
 
-The process exits with code 1 if it cannot start (bad argument, unknown map, port in use). It logs `[DedicatedServer] Ready.` once clients can join.
+The process exits with code 1 if it cannot start (bad argument, unknown map, port in use). Once clients can join it logs `[DedicatedServer] Ready.` with its build id, port, whether a password is set and whether diagnostics are on (the deploy check waits for this line).
 
 Builds: **Tools > Dedicated Server** in the editor, or from a shell with the editor closed:
 
@@ -91,7 +99,9 @@ Builds: **Tools > Dedicated Server** in the editor, or from a shell with the edi
 "C:/Program Files/Unity/Hub/Editor/6000.3.2f1/Editor/Unity.exe" -batchmode -quit -projectPath . -executeMethod DedicatedServerBuild.BuildBatch -serverBuildTarget windows -logFile -
 ```
 
-`-serverBuildTarget windows` builds the ordinary player plus `run-server.bat` into `Builds/Server-Windows`. `linux` (the default) makes a Unity Dedicated Server build in `Builds/Server-Linux`, which needs no flags; it switches the editor's active platform to Linux.
+`-serverBuildTarget windows` builds the ordinary player plus `run-server.bat` into `Builds/Server-Windows`. `linux` (the default) makes a Unity Dedicated Server build in `Builds/Server-Linux`, which needs no flags; it switches the editor's active platform to Linux and needs the Linux Dedicated Server Build Support module.
+
+The Windows client for testers: **Tools > Client > Build Windows Client**, or `-executeMethod ClientBuild.BuildBatch` (into `Builds/Client-Windows`). Every build writes its build id into the player and next to it as `build-id.txt`.
 
 ## Running the tests
 

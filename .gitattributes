@@ -1,2 +1,7 @@
 Assets/Audio/Music/*.wav filter=lfs diff=lfs merge=lfs -text
 Assets/Audio/Music/*.mp3 filter=lfs diff=lfs merge=lfs -text
+
+# Shell scripts and server files run on Linux: keep LF on every checkout.
+*.sh text eol=lf
+Tools/Server/*.service text eol=lf
+Tools/Server/*.env text eol=lf

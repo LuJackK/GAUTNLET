@@ -4,6 +4,7 @@ using FishNet.Connection;
 using FishNet.Managing;
 using FishNet.Managing.Scened;
 using FishNet.Transporting;
+using Fragsurf.Movement;
 using UnityEngine;
 using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
 
@@ -53,7 +54,8 @@ namespace GAUNTLET.Networking
             if (Application.isEditor)
                 return;
 
-            DedicatedServerOptions options = DedicatedServerOptions.Parse(Environment.GetCommandLineArgs(), IsServerBuild);
+            DedicatedServerOptions options = DedicatedServerOptions.Parse(Environment.GetCommandLineArgs(), IsServerBuild,
+                Environment.GetEnvironmentVariable(DedicatedServerOptions.PasswordEnvironmentVariable));
             if (options.Enabled)
                 Launch(options, ownsProcess: true);
         }
@@ -103,6 +105,8 @@ namespace GAUNTLET.Networking
             // searches. After the stop above, which clears them.
             Lobby lobby = Lobby.Instance;
             lobby.ServerConfigure(_options.ToLobbySettings(), _options.Advertise);
+            // The login check: the join password, and editor clients only with -allowmismatch.
+            lobby.ServerSetAccess(_options.Password, rejectEditorClients: !_options.AllowMismatch);
 
             if (!Application.CanStreamedLevelBeLoaded(_options.Map))
             {
@@ -173,11 +177,23 @@ namespace GAUNTLET.Networking
             }
 
             Ready = true;
+            LogReady(lobby, transport);
+        }
+
+        private void LogReady(Lobby lobby, Transport transport)
+        {
             LobbySettings rules = lobby.Settings;
-            Debug.Log($"[DedicatedServer] Ready. name='{rules.name}', port={transport.GetPort()} (UDP), map={_options.Map}, " +
-                      $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={transport.GetMaximumClients()}, " +
+            bool diagnostics = DiagnosticsPolicy.CompiledIn && DiagnosticsPolicy.Allowed;
+            // Build, port, password and diagnostics first: what the deploy check and a bug report
+            // need. Never the password itself.
+            Debug.Log($"[DedicatedServer] Starting: build={BuildIdentity.Id}, protocol={NetProtocol.Version}, port={transport.GetPort()} (UDP), " +
+                      $"password={(lobby.ServerHasPassword ? "set" : "none")}, diagnostics={(diagnostics ? "on" : "off")}, " +
+                      $"editorClients={(_options.AllowMismatch ? "allowed" : "refused")}.");
+            Debug.Log($"[DedicatedServer] Ready. name='{rules.name}', build={BuildIdentity.Id}, port={transport.GetPort()} (UDP), map={_options.Map}, " +
+                      $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={rules.maxPlayers}, " +
                       $"teams={(LobbyRules.TeamsEnabled(rules.teamCount) ? rules.teamCount.ToString() : "free-for-all")}, " +
                       $"friendlyFire={rules.friendlyFire}, palette={rules.palette}, " +
+                      $"password={(lobby.ServerHasPassword ? "set" : "none")}, diagnostics={(diagnostics ? "on" : "off")}, " +
                       $"lanDiscovery={(_options.Advertise ? $"UDP {LanDiscovery.Port}" : "off")}.");
         }
 

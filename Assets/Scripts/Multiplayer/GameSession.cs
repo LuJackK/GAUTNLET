@@ -1,8 +1,13 @@
+using System;
 using System.Collections;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.Tasks;
 using FishNet.Managing;
 using FishNet.Transporting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
 
 namespace GAUNTLET.Networking
 {
@@ -126,18 +131,99 @@ namespace GAUNTLET.Networking
             manager.ClientManager.StartConnection();
         }
 
-        /// <summary>Connects to a session as a client.</summary>
-        public static void Join(NetworkManager manager, string address, ushort? port = null)
+        /// <summary>
+        /// A join ended before reaching the server: the address could not be resolved or the
+        /// client could not start. The text is for the player. A refusal by the server arrives
+        /// later, as the client stopping; <see cref="JoinStatus"/> holds the reason either way.
+        /// </summary>
+        public static event Action<string> JoinFailed;
+
+        /// <summary>True while a host name is being looked up for <see cref="Join"/>.</summary>
+        public static bool Resolving { get; private set; }
+
+        /// <summary>
+        /// Connects to a session as a client. <paramref name="address"/> is an IP address or a
+        /// host name; a name is looked up first (IPv4 preferred), so the transport is always
+        /// given an address. <paramref name="password"/> goes to the login check.
+        /// </summary>
+        public static void Join(NetworkManager manager, string address, ushort? port = null, string password = null)
         {
-            if (manager == null || manager.ClientManager.Started)
+            if (manager == null || manager.ClientManager.Started || Resolving)
                 return;
 
             Transport transport = manager.TransportManager.Transport;
             if (port.HasValue)
                 transport.SetPort(port.Value);
-            transport.SetClientAddress(string.IsNullOrWhiteSpace(address) ? "localhost" : address.Trim());
-            Debug.Log($"GameSession: joining {transport.GetClientAddress()}:{transport.GetPort()}.");
-            manager.ClientManager.StartConnection();
+            string host = string.IsNullOrWhiteSpace(address) ? "localhost" : address.Trim();
+            string target = $"{host}:{transport.GetPort()}";
+            JoinStatus.BeginAttempt(target);
+
+            GauntletAuthenticator authenticator = GauntletAuthenticator.Find(manager);
+            if (authenticator != null)
+                authenticator.ClientPassword = password ?? string.Empty;
+
+            if (IPAddress.TryParse(host, out _))
+            {
+                Connect(manager, host, target);
+                return;
+            }
+            Lobby.Instance.StartCoroutine(ResolveAndConnect(manager, host, target));
+        }
+
+        private static IEnumerator ResolveAndConnect(NetworkManager manager, string host, string target)
+        {
+            Resolving = true;
+            JoinStatus.SetProgress($"Looking up {host}…");
+            Task<IPAddress[]> lookup;
+            try
+            {
+                lookup = Dns.GetHostAddressesAsync(host);
+            }
+            catch (Exception e)
+            {
+                lookup = Task.FromException<IPAddress[]>(e);
+            }
+            while (!lookup.IsCompleted)
+                yield return null;
+            Resolving = false;
+
+            IPAddress chosen = lookup.Status == TaskStatus.RanToCompletion ? PickAddress(lookup.Result) : null;
+            if (chosen == null)
+            {
+                string reason = lookup.Exception != null ? lookup.Exception.GetBaseException().Message : "no address";
+                FailJoin($"Could not find the server '{host}' ({reason}). Check the address.");
+                yield break;
+            }
+            if (manager == null || manager.ClientManager.Started)
+                yield break;
+            Connect(manager, chosen.ToString(), target);
+        }
+
+        /// <summary>An IPv4 address if there is one (the server listens on IPv4), else the first.</summary>
+        public static IPAddress PickAddress(IPAddress[] addresses)
+        {
+            if (addresses == null || addresses.Length == 0)
+                return null;
+            foreach (IPAddress candidate in addresses)
+                if (candidate.AddressFamily == AddressFamily.InterNetwork)
+                    return candidate;
+            return addresses[0];
+        }
+
+        private static void Connect(NetworkManager manager, string ip, string target)
+        {
+            Transport transport = manager.TransportManager.Transport;
+            transport.SetClientAddress(ip);
+            Debug.Log($"GameSession: joining {target}{(ip == target.Substring(0, target.LastIndexOf(':')) ? string.Empty : $" ({ip})")}.");
+            if (!manager.ClientManager.StartConnection())
+                FailJoin($"Could not start connecting to {target}.");
+        }
+
+        private static void FailJoin(string message)
+        {
+            Debug.LogWarning($"GameSession: {message}");
+            JoinStatus.Fail(message);
+            JoinFailed?.Invoke(message);
         }
 
         /// <summary>Leaves the session; a host takes it down with them.</summary>
@@ -146,6 +232,7 @@ namespace GAUNTLET.Networking
             if (manager == null)
                 return;
 
+            JoinStatus.MarkLeaving();
             if (manager.ClientManager.Started)
                 manager.ClientManager.StopConnection();
             if (manager.ServerManager.Started)

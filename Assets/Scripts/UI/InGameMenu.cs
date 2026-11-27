@@ -209,11 +209,8 @@ namespace GAUNTLET.UI
             if (networkManager == null)
                 return;
 
-            if (networkManager.ClientManager.Started)
-                networkManager.ClientManager.StopConnection();
-
-            if (networkManager.ServerManager.Started)
-                networkManager.ServerManager.StopConnection(true);
+            // Leaving on purpose: the menu has nothing to explain afterwards.
+            GameSession.Leave(networkManager);
         }
 
         private System.Collections.IEnumerator QuitAfterShutdown()

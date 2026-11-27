@@ -32,6 +32,11 @@ namespace GAUNTLET.Networking
     {
         private const string PlayerNameKey = "gauntlet.playerName";
         private const float MapLoadTimeoutSeconds = 60f;
+        /// <summary>
+        /// Connections the transport accepts beyond the player limit, so that someone joining a
+        /// full session reaches the login check and is told it is full instead of timing out.
+        /// </summary>
+        public const int SpareConnections = 4;
 
         private static Lobby _instance;
 
@@ -41,6 +46,9 @@ namespace GAUNTLET.Networking
         private LanAdvertiser _advertiser;
         private string _serverId;
         private Coroutine _loadRoutine;
+        // Server only, never sent to clients.
+        private string _password = string.Empty;
+        private bool _rejectEditorClients;
 
         /// <summary>The lobby, created if this process does not have one yet.</summary>
         public static Lobby Instance
@@ -77,6 +85,8 @@ namespace GAUNTLET.Networking
         /// <summary>True in the process that runs the session, a player host's included.</summary>
         public bool IsServer => Manager != null && Manager.IsServerStarted;
         public bool IsClient => Manager != null && Manager.IsClientStarted;
+        /// <summary>Server only: whether joining needs a password. The password itself stays on the server.</summary>
+        public bool ServerHasPassword => !string.IsNullOrEmpty(_password);
 
         /// <summary>Settings, phase or roster changed. Raised on every peer.</summary>
         public event Action Changed;
@@ -177,6 +187,34 @@ namespace GAUNTLET.Networking
                 else
                     StopAdvertising();
             }
+        }
+
+        /// <summary>
+        /// Who the login check (<see cref="GauntletAuthenticator"/>) lets in, beyond matching builds:
+        /// the join password (empty for none) and, for a dedicated server without -allowmismatch,
+        /// no editor clients. Kept until the server stops.
+        /// </summary>
+        public void ServerSetAccess(string password, bool rejectEditorClients)
+        {
+            _password = password ?? string.Empty;
+            _rejectEditorClients = rejectEditorClients;
+        }
+
+        /// <summary>Sets or clears the join password; applies to whoever joins next.</summary>
+        public void ServerSetPassword(string password)
+        {
+            _password = password != null ? password.Trim() : string.Empty;
+        }
+
+        /// <summary>The login check's rules for this session (build and protocol are filled in by the check).</summary>
+        public JoinPolicy ServerJoinPolicy()
+        {
+            return new JoinPolicy
+            {
+                password = _password,
+                rejectEditorClients = _rejectEditorClients,
+                maxPlayers = _settings.maxPlayers,
+            };
         }
 
         /// <summary>Changes the rules of a running or about-to-run session.</summary>
@@ -330,7 +368,10 @@ namespace GAUNTLET.Networking
 
         private void OnRemoteConnectionState(NetworkConnection connection, RemoteConnectionStateArgs args)
         {
-            if (args.ConnectionState == RemoteConnectionState.Stopped && _roster.Remove(connection.ClientId))
+            if (args.ConnectionState != RemoteConnectionState.Stopped)
+                return;
+            ServerInputGuard.Forget(connection.ClientId);
+            if (_roster.Remove(connection.ClientId))
                 ServerBroadcastState();
         }
 
@@ -383,7 +424,7 @@ namespace GAUNTLET.Networking
         private void ApplyMaxPlayers()
         {
             if (Manager != null && Manager.TransportManager != null && Manager.TransportManager.Transport != null)
-                Manager.TransportManager.Transport.SetMaximumClients(_settings.maxPlayers);
+                Manager.TransportManager.Transport.SetMaximumClients(_settings.maxPlayers + SpareConnections);
         }
 
         private void StartAdvertising()
@@ -426,6 +467,9 @@ namespace GAUNTLET.Networking
             }
             StopAdvertising();
             _advertise = false;
+            _password = string.Empty;
+            _rejectEditorClients = false;
+            ServerInputGuard.Clear();
             _roster.Clear();
             _settings = LobbySettings.Default(null);
             Phase = LobbyPhase.None;

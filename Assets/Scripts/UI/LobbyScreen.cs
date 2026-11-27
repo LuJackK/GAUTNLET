@@ -22,7 +22,7 @@ namespace GAUNTLET.UI
     {
         private const float PanelWidth = 1180f;
         private const float SideColumnWidth = 360f;
-        private const float BodyHeight = 500f;
+        private const float BodyHeight = 560f;
         private const float RosterHeaderHeight = 34f;
         private const int RosterColumns = 2;
         private const float RosterSpacing = 8f;
@@ -38,6 +38,8 @@ namespace GAUNTLET.UI
         private RectTransform rosterContainer;
         private GridLayoutGroup rosterGrid;
         private TMP_InputField nameField;
+        private GameObject passwordGroup;
+        private TMP_InputField passwordField;
         private Button maxPlayersButton;
         private Button teamsButton;
         private Button friendlyFireButton;
@@ -180,6 +182,8 @@ namespace GAUNTLET.UI
 
             if (!nameField.isFocused)
                 nameField.SetTextWithoutNotify(lobby.TryGetLocalPlayer(out LobbyPlayer me) ? me.name : Lobby.LocalPlayerName);
+            // Only the process that runs the session knows the password; nobody else sees the field.
+            passwordGroup.SetActive(hosting);
 
             if (lobby.Phase == LobbyPhase.Loading)
                 status.text = "Loading the map…";
@@ -311,6 +315,12 @@ namespace GAUNTLET.UI
             dirty = true;
         }
 
+        private void SetPassword(string text)
+        {
+            if (lobby.IsServer)
+                lobby.ServerSetPassword(text);
+        }
+
         ///// Construction /////
 
         private void Build()
@@ -318,7 +328,7 @@ namespace GAUNTLET.UI
             // Under the in-game menu, over everything a scene brings.
             MenuUi.CreateCanvas(gameObject, short.MaxValue - 2);
             root = MenuUi.CreateOverlay(transform, "Root");
-            RectTransform panel = MenuUi.CreatePanel(root.transform, new Vector2(PanelWidth, 800f));
+            RectTransform panel = MenuUi.CreatePanel(root.transform, new Vector2(PanelWidth, 860f));
 
             title = MenuUi.CreateLabel(panel, "Lobby", 44f, 56f);
             subtitle = MenuUi.CreateLabel(panel, string.Empty, 22f, 30f);
@@ -349,6 +359,14 @@ namespace GAUNTLET.UI
             nameField.characterLimit = LobbyRules.MaxNameLength;
             nameField.onEndEdit.AddListener(RenameSelf);
             switchTeamButton = MenuUi.CreateButton(side, "Switch team", SwitchTeam);
+
+            RectTransform password = MenuUi.CreateColumn(side, "Password", 0f, 6f);
+            MenuUi.SetHeight(password.gameObject, 84f);
+            passwordGroup = password.gameObject;
+            MenuUi.CreateLabel(password, "Join password (empty: anyone can join)", 18f, 24f, TextAlignmentOptions.MidlineLeft).color = MenuUi.MutedTextColor;
+            passwordField = MenuUi.CreateInputField(password, "No password", 50f);
+            passwordField.contentType = TMP_InputField.ContentType.Password;
+            passwordField.onEndEdit.AddListener(SetPassword);
 
             MenuUi.CreateLabel(side, "Rules", 20f, 34f, TextAlignmentOptions.BottomLeft).color = MenuUi.MutedTextColor;
             maxPlayersButton = MenuUi.CreateButton(side, "Max players", CycleMaxPlayers);

@@ -16,6 +16,8 @@ GameObject:
   - component: {fileID: 8667813992587778820}
   - component: {fileID: 8561611067599168478}
   - component: {fileID: 4555987936005943547}
+  - component: {fileID: 6120458831772650301}
+  - component: {fileID: 6120458831772650302}
   m_Layer: 0
   m_Name: NetworkManager
   m_TagString: Untagged
@@ -176,3 +178,34 @@ MonoBehaviour:
   fadeSeconds: 1
   volume: 0.8
   outputMixerGroup: {fileID: 0}
+--- !u!114 &6120458831772650301
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2971942836130010101}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 13e1e81c091e26b3ba28a39f742d45f9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: GAUTNLET.Game::GAUNTLET.Networking.GauntletAuthenticator
+  FallbackPolicy:
+    serverBuild: 
+    serverProtocol: 0
+    rejectEditorClients: 0
+    password: 
+    maxPlayers: 0
+--- !u!114 &6120458831772650302
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2971942836130010101}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 462184fa90031f012ca38ac21554f7cf, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: GAUTNLET.Game::GAUNTLET.Networking.TestServerConfig
+  address: 

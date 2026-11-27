@@ -22,8 +22,19 @@ namespace GAUNTLET.Networking
         public int Teams;
         public bool FriendlyFire;
         public int Palette;
-        /// <summary>Answer LAN searches. Off with -nodiscovery.</summary>
-        public bool Advertise = true;
+        /// <summary>
+        /// Answer LAN searches. Off by default, so a rented server does not answer broadcasts on
+        /// its network; on with -lan. -nodiscovery is still accepted and wins over -lan.
+        /// </summary>
+        public bool Advertise;
+        /// <summary>Join password (-password, or the GAUNTLET_PASSWORD environment variable). Empty: none.</summary>
+        public string Password = string.Empty;
+        /// <summary>Let editor clients past the login check (-allowmismatch).</summary>
+        public bool AllowMismatch;
+        /// <summary>Allow the capture tool's sockets and threads (-diagnostics). Development builds only.</summary>
+        public bool Diagnostics;
+        /// <summary>Start in the lobby hub and wait for the lobby owner to start (-lobby).</summary>
+        public bool LobbyMode;
         /// <summary>Set when an argument could not be read; the server refuses to start.</summary>
         public string Error;
 
@@ -41,12 +52,22 @@ namespace GAUNTLET.Networking
             }.Sanitized();
         }
 
+        public const string PasswordEnvironmentVariable = "GAUNTLET_PASSWORD";
+
         /// <param name="serverBuild">True in a Unity Dedicated Server build, which is a server with no flag.</param>
-        public static DedicatedServerOptions Parse(string[] args, bool serverBuild)
+        /// <param name="environmentPassword">
+        /// The GAUNTLET_PASSWORD environment variable, used when there is no -password. It keeps the
+        /// password off the command line, where other users of the machine could read it.
+        /// </param>
+        public static DedicatedServerOptions Parse(string[] args, bool serverBuild, string environmentPassword = null)
         {
             var options = new DedicatedServerOptions { Enabled = serverBuild };
+            if (!string.IsNullOrEmpty(environmentPassword))
+                options.Password = environmentPassword;
             if (args == null)
                 return options;
+
+            bool lan = false, noDiscovery = false;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -60,7 +81,19 @@ namespace GAUNTLET.Networking
                         options.FriendlyFire = true;
                         continue;
                     case "-nodiscovery":
-                        options.Advertise = false;
+                        noDiscovery = true;
+                        continue;
+                    case "-lan":
+                        lan = true;
+                        continue;
+                    case "-allowmismatch":
+                        options.AllowMismatch = true;
+                        continue;
+                    case "-diagnostics":
+                        options.Diagnostics = true;
+                        continue;
+                    case "-lobby":
+                        options.LobbyMode = true;
                         continue;
                     case "-port":
                     case "-map":
@@ -68,6 +101,7 @@ namespace GAUNTLET.Networking
                     case "-name":
                     case "-teams":
                     case "-palette":
+                    case "-password":
                         break;
                     default:
                         continue;
@@ -88,6 +122,9 @@ namespace GAUNTLET.Networking
                         break;
                     case "-name":
                         options.Name = value;
+                        break;
+                    case "-password":
+                        options.Password = value;
                         break;
                     case "-port":
                         if (ushort.TryParse(value, out ushort port) && port > 0)
@@ -116,6 +153,7 @@ namespace GAUNTLET.Networking
                 }
             }
 
+            options.Advertise = lan && !noDiscovery;
             return options;
         }
     }

@@ -216,7 +216,8 @@ namespace Fragsurf.ReplayHarness {
                 yield return null;
             Assert.AreEqual(LobbyPhase.Lobby, lobby.Phase);
             Assert.AreEqual(1, lobby.Players.Count, "the host is in their own lobby");
-            Assert.AreEqual(8, manager.TransportManager.Transport.GetMaximumClients(), "the player limit is set on the transport");
+            Assert.AreEqual(8 + Lobby.SpareConnections, manager.TransportManager.Transport.GetMaximumClients(),
+                "the player limit is set on the transport, with room for the login check to tell a joiner the game is full");
 
             // The host's client learns its connection id once it is authenticated, after the
             // server has already added it to the roster.
