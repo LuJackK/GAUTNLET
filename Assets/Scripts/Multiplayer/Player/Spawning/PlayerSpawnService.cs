@@ -12,12 +12,15 @@ using UnityEngine;
 namespace GAUNTLET.Networking
 {
     /// <summary>
-    /// Gives each connection its character, on the server, once the match is running.
+    /// Gives each connection its character, on the server, in the scene being played.
     ///
-    /// A connection is spawned when all of this holds: the lobby says the match has begun, the
-    /// connection has loaded its start scenes, and FishNet has put it in the match scene. That
-    /// one rule covers everyone who was waiting in the lobby when the match started and everyone
-    /// who joins a match in progress. Nobody has a character during the lobby phase.
+    /// A connection is spawned when all of this holds: the lobby says characters may exist
+    /// (<see cref="Lobby.CharactersMaySpawn"/>: a match, or the lobby phase in the hub), the
+    /// connection has loaded its start scenes, and FishNet has put it in the play scene. That one
+    /// rule covers everyone present when the hub or the map comes up and everyone who joins later.
+    /// When the lobby replaces the play scene (start match, return to lobby) every character is
+    /// despawned first, and everyone is spawned again once the new scene is up. Without a hub,
+    /// nobody has a character during the lobby phase.
     ///
     /// The player prefab is still configured on the FishNet PlayerSpawner of the NetworkManager
     /// prefab. This service reads it from there and removes that component, which would otherwise
@@ -79,7 +82,8 @@ namespace GAUNTLET.Networking
 
             _lobby = Lobby.Instance;
             _lobby.ManagerBound += OnManagerBound;
-            _lobby.MatchStarted += OnMatchStarted;
+            _lobby.PlaySceneReady += OnPlaySceneReady;
+            _lobby.PlaySceneLeaving += DespawnAll;
             _lobby.Changed += OnLobbyChanged;
             if (_lobby.Manager != null)
                 OnManagerBound(_lobby.Manager);
@@ -93,7 +97,8 @@ namespace GAUNTLET.Networking
             if (_lobby != null)
             {
                 _lobby.ManagerBound -= OnManagerBound;
-                _lobby.MatchStarted -= OnMatchStarted;
+                _lobby.PlaySceneReady -= OnPlaySceneReady;
+                _lobby.PlaySceneLeaving -= DespawnAll;
                 _lobby.Changed -= OnLobbyChanged;
             }
 
@@ -111,9 +116,9 @@ namespace GAUNTLET.Networking
             manager.ServerManager.OnRemoteConnectionState += ServerManager_OnRemoteConnectionState;
             TakeOverSpawning(manager);
 
-            // A match that was declared before this service existed.
-            if (_lobby.IsServer && _lobby.Phase == LobbyPhase.InMatch)
-                OnMatchStarted();
+            // A match or hub that was declared before this service existed.
+            if (_lobby.IsServer && _lobby.CharactersMaySpawn)
+                OnPlaySceneReady();
         }
 
         private void Unregister()
@@ -156,7 +161,7 @@ namespace GAUNTLET.Networking
                 QueueSpawn(conn);
         }
 
-        private void OnMatchStarted()
+        private void OnPlaySceneReady()
         {
             if (networkManager == null || !networkManager.IsServerStarted)
                 return;
@@ -164,6 +169,26 @@ namespace GAUNTLET.Networking
             RefreshSpawnPoints();
             foreach (NetworkConnection conn in networkManager.ServerManager.Clients.Values)
                 QueueSpawn(conn);
+        }
+
+        // The play scene is about to be replaced: nobody keeps a character from the old one.
+        private void DespawnAll()
+        {
+            if (networkManager == null || !networkManager.IsServerStarted)
+                return;
+
+            int count = 0;
+            foreach (NetworkConnection conn in networkManager.ServerManager.Clients.Values)
+            {
+                NetworkObject playerObject;
+                while ((playerObject = ResolveConnectionPlayerObject(conn)) != null && playerObject.IsSpawned)
+                {
+                    networkManager.ServerManager.Despawn(playerObject);
+                    count++;
+                }
+            }
+            if (logSpawns && count > 0)
+                Debug.Log($"PlayerSpawnService: Despawned {count} character(s) for the scene change.");
         }
 
         private void ServerManager_OnRemoteConnectionState(NetworkConnection conn, RemoteConnectionStateArgs args)
@@ -174,8 +199,8 @@ namespace GAUNTLET.Networking
 
         private void QueueSpawn(NetworkConnection conn)
         {
-            // In the lobby nobody is spawned; the start of the match queues everyone.
-            if (conn == null || !conn.IsActive || _lobby.Phase != LobbyPhase.InMatch)
+            // Not while a scene loads, nor in a lobby without a hub; the next play scene queues everyone.
+            if (conn == null || !conn.IsActive || !_lobby.CharactersMaySpawn)
                 return;
             if (_waitingToSpawn.Add(conn.ClientId))
                 StartCoroutine(SpawnWhenReady(conn));
@@ -190,15 +215,15 @@ namespace GAUNTLET.Networking
                 while (true)
                 {
                     if (!conn.IsActive || networkManager == null || !networkManager.IsServerStarted ||
-                        _lobby.Phase != LobbyPhase.InMatch)
+                        !_lobby.CharactersMaySpawn)
                         yield break;
                     if (ResolveConnectionPlayerObject(conn) != null)
                         yield break;
 
                     // Spawned any earlier, the owner is sent its character while it is still
                     // loading the map and has nowhere to put it.
-                    if (conn.IsAuthenticated && conn.LoadedStartScenes(true) && _lobby.MatchScene.IsValid() &&
-                        conn.Scenes.Contains(_lobby.MatchScene))
+                    if (conn.IsAuthenticated && conn.LoadedStartScenes(true) && _lobby.PlayScene.IsValid() &&
+                        conn.Scenes.Contains(_lobby.PlayScene))
                     {
                         Spawn(conn);
                         yield break;
@@ -206,7 +231,7 @@ namespace GAUNTLET.Networking
 
                     if (Time.realtimeSinceStartup > deadline)
                     {
-                        Debug.LogWarning($"PlayerSpawnService: client {clientId} did not finish loading '{_lobby.MatchScene.name}' " +
+                        Debug.LogWarning($"PlayerSpawnService: client {clientId} did not finish loading '{_lobby.PlayScene.name}' " +
                                          $"within {SpawnWaitSeconds:F0}s; no player was spawned for it.");
                         yield break;
                     }
@@ -230,9 +255,9 @@ namespace GAUNTLET.Networking
             GetSpawnPose(player.team, out Vector3 position, out Quaternion rotation);
 
             NetworkObject playerObject = networkManager.GetPooledInstantiated(_playerPrefab, position, rotation, true);
-            // Into the match scene, whichever scene happens to be active: that is where the
-            // other connections are, so that is where they can see it.
-            networkManager.ServerManager.Spawn(playerObject, conn, _lobby.MatchScene);
+            // Into the play scene (hub or map), whichever scene happens to be active: that is
+            // where the other connections are, so that is where they can see it.
+            networkManager.ServerManager.Spawn(playerObject, conn, _lobby.PlayScene);
 
             NetworkedCharacter character = playerObject.GetComponent<NetworkedCharacter>();
             if (character != null)
@@ -243,7 +268,7 @@ namespace GAUNTLET.Networking
 
             if (logSpawns)
                 Debug.Log($"PlayerSpawnService: Spawned client {conn.ClientId} ('{player.name}', slot {player.slot}, " +
-                          $"{LobbyRules.TeamLabel(player.team)}) at {position}. objectId={playerObject.ObjectId}.");
+                          $"{LobbyRules.TeamLabel(player.team)}) in {_lobby.PlayScene.name} at {position}. objectId={playerObject.ObjectId}.");
         }
 
         private static NetworkObject ResolveConnectionPlayerObject(NetworkConnection conn)
@@ -268,7 +293,7 @@ namespace GAUNTLET.Networking
         // A team or palette change in the lobby reaches characters that already exist.
         private void OnLobbyChanged()
         {
-            if (networkManager == null || !networkManager.IsServerStarted || _lobby.Phase != LobbyPhase.InMatch)
+            if (networkManager == null || !networkManager.IsServerStarted || !_lobby.CharactersMaySpawn)
                 return;
 
             foreach (NetworkConnection conn in networkManager.ServerManager.Clients.Values)

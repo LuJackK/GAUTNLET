@@ -23,8 +23,9 @@ namespace GAUNTLET.Networking
     ///
     /// The ways in:
     /// <list type="bullet">
-    /// <item><see cref="HostLobby"/>: server plus local client, waiting in the lobby. The host
-    /// starts the match from the lobby screen (<see cref="Lobby.ServerStartMatch"/>).</item>
+    /// <item><see cref="HostLobby"/>: server plus local client, in the lobby hub (LobbyHub, a
+    /// global scene) where everyone can move and fight. The host owns the lobby and starts the
+    /// match from the lobby overlay (Tab); Return to lobby brings everyone back.</item>
     /// <item><see cref="HostMatch"/>: server, map, then the local client, with no lobby phase
     /// (the tutorial).</item>
     /// <item><see cref="Join"/>: a client of someone else's session, lobby or match.</item>
@@ -38,8 +39,29 @@ namespace GAUNTLET.Networking
     /// </summary>
     public static class GameSession
     {
-        public const string MenuSceneName = "MenuScreen";
+        public const string MenuSceneName = LobbyRules.MenuSceneName;
         private const string NetworkManagerResource = "NetworkManager";
+
+        /// <summary>
+        /// When a session this client was in ends while it is in a scene the session loaded (the
+        /// hub, a map), go back to the menu. Tests that run sessions in their own scenes turn it off.
+        /// </summary>
+        public static bool ReturnToMenuWhenSessionEnds { get; set; } = true;
+        private static bool _returningToMenu;
+
+        /// <summary>Loads the main menu, once, if it is not already up.</summary>
+        public static void ReturnToMenu()
+        {
+            if (_returningToMenu)
+                return;
+            Scene active = SceneManager.GetActiveScene();
+            if (active.IsValid() && active.name == MenuSceneName)
+                return;
+            if (!Application.CanStreamedLevelBeLoaded(MenuSceneName))
+                return;
+            _returningToMenu = true;
+            SceneManager.LoadScene(MenuSceneName);
+        }
 
         /// <summary>The session's NetworkManager, instantiated from the prefab if there is none yet.</summary>
         public static NetworkManager EnsureNetworkManager()
@@ -66,15 +88,17 @@ namespace GAUNTLET.Networking
         }
 
         /// <summary>
-        /// Hosts a lobby: the server starts, then the local client joins it. Nobody has a
-        /// character until the host starts the match.
+        /// Hosts a lobby: the server starts, loads the lobby hub, and the local client joins it.
+        /// Everyone who joins plays in the hub until the host starts the match. Without the hub
+        /// in the build, the lobby waits in the menu and nobody has a character until the match.
         /// </summary>
         public static void HostLobby(NetworkManager manager, LobbySettings settings, bool advertise = true)
         {
             if (manager == null || manager.ServerManager.Started)
                 return;
 
-            Lobby.Instance.ServerConfigure(settings, advertise);
+            JoinStatus.Clear();
+            Lobby.Instance.ServerConfigure(settings, advertise, lobbyInHub: true);
             StartHost(manager);
         }
 
@@ -289,6 +313,7 @@ namespace GAUNTLET.Networking
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Initialize()
         {
+            _returningToMenu = false;
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneLoaded += OnSceneLoaded;
             TryStartDirectPlay();
@@ -296,6 +321,8 @@ namespace GAUNTLET.Networking
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            if (scene.name == MenuSceneName)
+                _returningToMenu = false;
             TryStartDirectPlay();
         }
 

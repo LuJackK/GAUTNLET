@@ -30,6 +30,7 @@ namespace GAUNTLET.UI
 
         private GameObject root;
         private Button resumeButton;
+        private Button returnToLobbyButton;
         private Button mainMenuButton;
         private bool isOpen;
         private bool isReturningToMenu;
@@ -79,7 +80,8 @@ namespace GAUNTLET.UI
             if (isReturningToMenu)
                 return;
 
-            if (Input.GetKeyDown(toggleKey))
+            // The lobby overlay takes Escape first when it is open.
+            if (Input.GetKeyDown(toggleKey) && !(toggleKey == KeyCode.Escape && LobbyScreen.HandlesEscape))
                 SetOpen(!isOpen);
         }
 
@@ -110,7 +112,21 @@ namespace GAUNTLET.UI
             isReturningToMenu = true;
             CloseForExit();
             StopNetworkConnections();
-            SceneManager.LoadScene(GameSession.MenuSceneName);
+            GameSession.ReturnToMenu();
+        }
+
+        /// <summary>The lobby owner, during a match: everyone back to the hub.</summary>
+        public void ReturnToLobby()
+        {
+            if (Lobby.TryGetInstance(out Lobby lobby))
+                lobby.RequestReturnToLobby();
+            SetOpen(false);
+        }
+
+        private static bool CanReturnToLobby()
+        {
+            return Lobby.TryGetInstance(out Lobby lobby) && lobby.Phase == LobbyPhase.InMatch &&
+                   lobby.HubEnabled && lobby.IsLocalOwner;
         }
 
         public void QuitGame()
@@ -156,6 +172,8 @@ namespace GAUNTLET.UI
                 // From the main menu there is nowhere to return to; the overlay is Resume and Quit.
                 if (mainMenuButton != null)
                     mainMenuButton.gameObject.SetActive(!IsMainMenuActive());
+                if (returnToLobbyButton != null)
+                    returnToLobbyButton.gameObject.SetActive(CanReturnToLobby());
                 ApplyMenuCursor();
                 SelectButton(resumeButton);
             }
@@ -253,6 +271,8 @@ namespace GAUNTLET.UI
 
             Transform buttonStack = CreateButtonStack(panel.transform);
             resumeButton = CreateButton(buttonStack, "Resume", ResumeGame);
+            returnToLobbyButton = CreateButton(buttonStack, "Return to lobby", ReturnToLobby);
+            returnToLobbyButton.gameObject.SetActive(false);
             mainMenuButton = CreateButton(buttonStack, "Main Menu", ReturnToMainMenu);
             CreateButton(buttonStack, "Quit Game", QuitGame);
         }
@@ -266,7 +286,7 @@ namespace GAUNTLET.UI
             rect.anchorMin = new Vector2(0.5f, 0.5f);
             rect.anchorMax = new Vector2(0.5f, 0.5f);
             rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.sizeDelta = new Vector2(440f, 420f);
+            rect.sizeDelta = new Vector2(440f, 490f);
 
             panel.GetComponent<Image>().color = panelColor;
 
@@ -306,7 +326,7 @@ namespace GAUNTLET.UI
             stack.transform.SetParent(parent, false);
 
             LayoutElement layoutElement = stack.GetComponent<LayoutElement>();
-            layoutElement.preferredHeight = 198f;
+            layoutElement.preferredHeight = 268f;
 
             VerticalLayoutGroup layout = stack.GetComponent<VerticalLayoutGroup>();
             layout.spacing = 12f;

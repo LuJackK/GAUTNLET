@@ -7,6 +7,7 @@ How to run GAUNTLET's dedicated server on a rented Linux machine, and how tester
 | `setup.sh` | the server, once, as root | User, folders, firewall, SSH keys only, automatic updates, the systemd unit |
 | `gauntlet@.service` | the server | systemd template: one server per UDP port (`gauntlet@7770`, `gauntlet@7771`, ...) |
 | `example.env` | the server | Settings of one instance: `/etc/gauntlet/<port>.env` |
+| `example-lobby.env` | the server | The same for a server in lobby mode (`-lobby`) |
 | `deploy.sh` | your machine | Builds the Linux server, uploads it, restarts the instances, checks they came up |
 | `publish-client.sh` | your machine | Builds the Windows client and pushes it to itch.io with butler |
 | `release.sh` | your machine | `deploy.sh`, then `publish-client.sh`, from the same commit |
@@ -63,6 +64,19 @@ sudoedit /etc/gauntlet/7771.env
 sudo systemctl enable --now gauntlet@7771
 ```
 
+### A server in lobby mode
+
+With `-lobby` the server starts in the lobby hub instead of a match. The first player to join owns the lobby (rules, map, Start match, Kick, Return to lobby); when they leave, the next player by join order takes over; when everyone leaves during a match, the server goes back to the hub by itself. Run one next to the match server, on the next port:
+
+```bash
+sudo install -m 640 -o root -g gauntlet /etc/gauntlet/example-lobby.env /etc/gauntlet/7771.env
+sudoedit /etc/gauntlet/7771.env       # map, player limit, password; GAUNTLET_EXTRA_ARGS=-lobby
+sudo systemctl enable --now gauntlet@7771
+journalctl -u gauntlet@7771 -f        # wait for: [DedicatedServer] Ready. ... mode=lobby
+```
+
+Or turn the first server into a lobby server: set `GAUNTLET_EXTRA_ARGS=-lobby` in `/etc/gauntlet/7770.env` and `sudo systemctl restart gauntlet@7770`. Testers reach a server on another port with `-testserver <your-vps-host>:7771`, or by typing `<your-vps-host>:7771` into the address field of the Join screen.
+
 ## 3. Deploy
 
 The Linux build needs **Linux Dedicated Server Build Support** for Unity 6000.3.2f1. In Unity Hub: Installs, the 6000.3.2f1 entry, Add modules, tick *Linux Build Support (Mono)* and *Linux Dedicated Server Build Support*. `deploy.sh` stops with this message if they are missing.
@@ -90,7 +104,7 @@ journalctl -u gauntlet@7770 -b -o cat | grep -E '\[Auth\]|\[DedicatedServer\]|\[
 systemctl status gauntlet@7770
 ```
 
-What to look for: `[Auth] Refused client ...` (wrong build, password, full, too many attempts), `[Auth] ... did not complete the login check within 5 s; dropped.`, `[InputGuard] Kicked client ...`, `[DedicatedServer] Client N connected from <address>`. The journal is capped at 1 GB and a month (`/etc/systemd/journald.conf.d/gauntlet.conf`).
+What to look for: `[Auth] Refused client ...` (wrong build, password, full, too many attempts), `[Auth] ... did not complete the login check within 5 s; dropped.`, `[InputGuard] Kicked client ...`, `[DedicatedServer] Client N connected from <address>`, and in lobby mode `[Lobby] Lobby owner is now client N`, `[Lobby] Starting the match on ...`, `[Lobby] Returning everyone to the lobby hub.`, `[Lobby] Ignored ... only the lobby owner may do that`, `[Lobby] Kicking client ...`. The journal is capped at 1 GB and a month (`/etc/systemd/journald.conf.d/gauntlet.conf`).
 
 If the server will not start, `journalctl -u gauntlet@7770 -n 100` shows why; `[DedicatedServer] Not started: ...` names the bad argument or map. The unit carries some systemd hardening (`ProtectSystem=strict` and others); if a future Unity version needs to write somewhere else, it shows up there as a permission error.
 
@@ -142,6 +156,16 @@ What to send a tester:
 
 If a tester sees "The server runs build X, you have Y", their itch app has not updated yet (close and reopen it), or you deployed without publishing.
 
+## The lobby-mode playtest (three or more remote players)
+
+1. Deploy (`release.sh`, or `deploy.sh` plus `publish-client.sh`) and start a lobby-mode instance as above. Check `journalctl -u gauntlet@7771 -n 20` shows `mode=lobby` and the build you deployed.
+2. Every tester updates through the itch app, starts the game and joins the lobby server (`-testserver <your-vps-host>:7771`, or the address in the Join screen), with the password if there is one.
+3. Each tester checks they arrive in the hub with a character, can move and fight, and sees everyone in the Tab overlay. The first to join is marked (owner).
+4. The owner changes a rule (teams 2, friendly fire, map) in the Tab overlay; the others see it change and cannot change it themselves (their buttons are greyed out). Everyone can switch team.
+5. The owner presses **Start match**: everyone loads the map and respawns there. Then **Return to lobby** (Escape menu, or Tab): everyone is back in the hub.
+6. The owner leaves (Escape, Main Menu). The next player by join order becomes owner (their Tab overlay now has the rules and Start match). The owner kicks someone: that player is back at the main menu with "You were removed from the lobby by ...".
+7. Afterwards: `journalctl -u gauntlet@7771 --since -1h -o cat | grep -E '\[Lobby\]|\[Auth\]|Spawned client'` should show every join, the owner changes, the match start and the return, and no `Ignored ...` lines unless someone tried.
+
 ## Testing all of this on one machine
 
 A Windows server build and the menu's button pointed at localhost:
@@ -152,4 +176,4 @@ Builds/Server-Windows/run-server.bat -port 7770 -password test
 Builds/Server-Windows/GAUTNLET.exe -testserver localhost:7770
 ```
 
-The client from the same commit has the same build id and gets in with the password typed next to **Join test server**; a client from another commit is refused with both ids named.
+The client from the same commit has the same build id and gets in with the password typed next to **Join test server**; a client from another commit is refused with both ids named. Add `-lobby` to the server's arguments to try lobby mode, and start the client several times (or on several machines on the network, with `-testserver <this-machine's-address>:7770`) to have more than one player.

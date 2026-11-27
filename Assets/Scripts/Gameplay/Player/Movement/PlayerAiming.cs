@@ -68,7 +68,7 @@ public class PlayerAiming : MonoBehaviour
 	{
 		_networkedCharacter = GetComponentInParent<NetworkedCharacter>();
 
-		if (HasLocalPresentationAuthority() && !InGameMenu.IsOpen)
+		if (HasLocalPresentationAuthority() && !InGameMenu.IsOpen && !LobbyScreen.BlocksGameplay)
 		{
 			Cursor.lockState = CursorLockMode.Locked;
 			Cursor.visible = false;
@@ -80,7 +80,7 @@ public class PlayerAiming : MonoBehaviour
 		if (!HasLocalPresentationAuthority())
 			return;
 
-		if (InGameMenu.IsOpen)
+		if (InGameMenu.IsOpen || LobbyScreen.BlocksGameplay)
 			return;
 
 		// Fix pausing

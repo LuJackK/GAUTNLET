@@ -10,6 +10,7 @@ namespace GAUNTLET.Networking
     public sealed class LobbyRoster
     {
         private readonly List<LobbyPlayer> _players = new List<LobbyPlayer>();
+        private int _nextJoinOrder;
 
         public IReadOnlyList<LobbyPlayer> Players => _players;
         public int Count => _players.Count;
@@ -38,6 +39,7 @@ namespace GAUNTLET.Networking
                 name = LobbyRules.CleanName(name, $"Player {slot + 1}"),
                 isHost = isHost,
                 team = LobbyRules.TeamsEnabled(teamCount) ? SmallestTeam(teamCount) : LobbyRules.NoTeam,
+                joinOrder = _nextJoinOrder++,
             };
             _players.Add(player);
             SortBySlot();
@@ -129,7 +131,79 @@ namespace GAUNTLET.Networking
             return count;
         }
 
-        public void Clear() => _players.Clear();
+        public void Clear()
+        {
+            _players.Clear();
+            _nextJoinOrder = 0;
+        }
+
+        ///// Ownership /////
+
+        /// <summary>The owner's client id, or -1 when nobody owns the lobby.</summary>
+        public int OwnerId
+        {
+            get
+            {
+                for (int i = 0; i < _players.Count; i++)
+                    if (_players[i].isOwner)
+                        return _players[i].clientId;
+                return -1;
+            }
+        }
+
+        public bool IsOwner(int clientId) => clientId >= 0 && OwnerId == clientId;
+
+        public bool TryGetOwner(out LobbyPlayer owner)
+        {
+            for (int i = 0; i < _players.Count; i++)
+            {
+                if (_players[i].isOwner)
+                {
+                    owner = _players[i];
+                    return true;
+                }
+            }
+            owner = default;
+            return false;
+        }
+
+        /// <summary>
+        /// Settles who owns the lobby. A player host owns their own lobby. Otherwise (a
+        /// dedicated server) the player who has been in longest does: the first to join, and when
+        /// they leave, the next by join order. Nobody when the lobby is empty, or when
+        /// <paramref name="enabled"/> is false (a dedicated server outside lobby mode, whose rules
+        /// come from its command line). True when the owner changed.
+        /// </summary>
+        public bool UpdateOwner(bool enabled)
+        {
+            int owner = -1;
+            if (enabled && _players.Count > 0)
+            {
+                int best = -1;
+                for (int i = 0; i < _players.Count; i++)
+                {
+                    LobbyPlayer candidate = _players[i];
+                    if (best < 0 ||
+                        (candidate.isHost && !_players[best].isHost) ||
+                        (candidate.isHost == _players[best].isHost && candidate.joinOrder < _players[best].joinOrder))
+                        best = i;
+                }
+                owner = _players[best].clientId;
+            }
+
+            bool changed = false;
+            for (int i = 0; i < _players.Count; i++)
+            {
+                bool isOwner = _players[i].clientId == owner;
+                if (_players[i].isOwner == isOwner)
+                    continue;
+                LobbyPlayer player = _players[i];
+                player.isOwner = isOwner;
+                _players[i] = player;
+                changed = true;
+            }
+            return changed;
+        }
 
         /// <summary>A client taking the server's roster as its own.</summary>
         public void Replace(LobbyPlayer[] players)

@@ -4,8 +4,8 @@ A multiplayer first-person melee arena game in Unity 6 (6000.3.2f1), networked w
 
 ## How a tick runs
 
-1. The menu hosts a lobby or joins one (`GameSession`, `Lobby`). The host starts the match, which loads the map for everyone. With a map scene open in the editor, pressing Play starts a local host on it directly, with no lobby.
-2. `PlayerSpawnService` spawns each player once the match is running and they have loaded the map, on a spawn point (their team's, if the map has any) and in their colour.
+1. The menu hosts a lobby or joins one (`GameSession`, `Lobby`). The lobby is the `LobbyHub` scene, where everyone can already move and fight. The lobby owner starts the match, which loads the map for everyone, and can bring everyone back to the hub. With a map scene open in the editor, pressing Play starts a local host on it directly, with no lobby.
+2. `PlayerSpawnService` spawns each player once the hub or the map is up and they have loaded it, on a spawn point (their team's, if the scene has any) and in their colour, and again after every scene change.
 3. Each FishNet tick, `NetworkedCharacter` collects the owner's `InputFrame` (`LocalInputCollector`) and runs it through FishNet's replicate call, on the owner and on the host.
 4. `SurfCharacter.SimulationTick` applies the input to `MoveData`: parry and melee state, crouch stance, then `SurfController.ProcessMovement`, then melee hits (host only).
 5. The host sends its `MoveData` back each tick. The owner restores it and FishNet replays the inputs since (`NetworkedCharacterPredictionReconcileService`, `RollbackManager`).
@@ -29,7 +29,7 @@ Everything the next tick depends on lives in `MoveData`. That is the rule that m
 | `Assets/Resources/NetworkManager.prefab` | The session's configuration: transport, player prefab, spawnable prefabs, player materials and colour palettes, music |
 | `Assets/Prefabs/Player/Player.prefab` | The player. Movement tuning lives on it |
 | `Assets/Prefabs/` | `Effects/`, `Pickups/`, `Environment/`; `Unused/` holds prefabs nothing references |
-| `Assets/Scenes/` | `MenuScreen`; `Maps/` (playable); `Dev/` (gym and test scenes); `Recovery/` (old editor recovery scenes; four of them reference the deleted FishNet demo NetworkManager and open with a missing prefab) |
+| `Assets/Scenes/` | `MenuScreen`; `Maps/` (playable, and `LobbyHub`, the lobby scene); `Dev/` (gym and test scenes); `Recovery/` (old editor recovery scenes; four of them reference the deleted FishNet demo NetworkManager and open with a missing prefab) |
 | `Assets/Art/`, `Assets/Audio/` | Models, materials, textures, shaders, animations; music and sound effects |
 | `Tools/NetcodeDiagnostics/` | `trace_report.py`, the capture analyzer |
 | `Tools/Server/` | Rented test server (setup, systemd unit, deploy) and tester builds on itch.io; see its `README.md` |
@@ -41,17 +41,20 @@ Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the
 
 - The NetworkManager is a prefab in `Resources`, created on demand by `GameSession.EnsureNetworkManager()`. No scene contains one. To change the player prefab, edit the PlayerSpawner on that prefab.
 - A map is a scene with `SpawnPoint` objects. It needs no player, camera, EventSystem or bootstrap object. Press Play with it open and you are hosting it alone. A spawn point's `Team` (0 to 3) reserves it for that team in a team match; -1 is open to anyone. A map with no team points spawns everyone anywhere.
-- To make a map hostable from the menu, add it to the build's scene list and to `MapSelectScreen` on the `MenuController` object in `MenuScreen`.
-- Escape opens the overlay everywhere (Resume, Main Menu, Quit; in the main menu just Resume and Quit).
+- To make a map hostable from the menu, add it to the build's scene list and to `MapSelectScreen` on the `MenuController` object in `MenuScreen`. The lobby owner's map button cycles through every scene in the build's list except `MenuScreen` and `LobbyHub`.
+- `LobbyHub` (`Assets/Scenes/Maps/`) is built by **GAUNTLET > Blockout > Rebuild Lobby Hub**, or `-executeMethod BlockoutKit.BuildLobbyHubBatch`: a walled square with a stage, corner platforms, boxes, a bounce pad and two spawn points per team on each side. It is in the build's scene list but not in the map select list.
+- Escape opens the overlay everywhere (Resume, Main Menu, Quit; in the main menu just Resume and Quit; Return to lobby for the lobby owner during a match). Tab opens the lobby overlay in the hub and during a match.
 
 ## Sessions, lobbies and teams
 
-- **Host** picks a map, then opens a lobby. Players join it, set their names and, in a team game, their team. The host sets the rules on the lobby screen: max players (2 to 32, default 8), teams (off, or 2 to 4), friendly fire, and the colour palette. **Start match** loads the map for everyone.
+- **Host** picks a map, then opens a lobby: the host and everyone who joins arrive in the lobby hub with characters, and can move and fight there (friendly fire rules apply as in a match). **Tab** opens the lobby overlay: the roster, teams and rules; everyone can set their name and, in a team game, their team. The **lobby owner** also sets the rules (map, max players 2 to 32 (default 8), teams (off, or 2 to 4), friendly fire, colour palette), kicks players, and presses **Start match**, which loads the map for everyone and respawns them there. During the match the owner's Escape menu (and the Tab overlay) has **Return to lobby**, which brings everyone back to the hub (`Lobby.ServerReturnToLobby`, one server method that round-end code can call later).
+- Who owns the lobby: on a player host, the host; on a dedicated server in lobby mode (`-lobby`), the first player to join, and when the owner leaves, the next player by join order; nobody when the lobby is empty (`LobbyRoster.UpdateOwner`). Every change is a request to the server, the host's own included, and the server ignores (and logs) one from anyone but the owner.
+- Leaving a session, or being kicked or disconnected, from the hub or a map goes back to the main menu with the reason.
 - **Join** opens the server browser. Games on the local network show up by themselves (UDP broadcast on port 47777), with an address field for anything else (`address` or `address:port`; a host name works as well as an IP).
 - **Join test server** connects to the rented test server, whose address is set once on the `TestServerConfig` component of the NetworkManager prefab (`-testserver host:port` overrides it, `-jointestserver` presses the button at start). The password field next to it is remembered and sent with every join. Setting up that server and giving testers a build: `Tools/Server/README.md`.
 - Every connection passes a login check first (`GauntletAuthenticator`): the same network protocol (`NetProtocol.Version`, bumped by hand when the network format changes), the same build (the git short hash, `-dirty` for uncommitted changes, shown in the menu's bottom-right corner; the editor is `editor` and may join any build of the same protocol, except a dedicated server without `-allowmismatch`), the join password if there is one, and room in the session. A refusal is shown on the menu with the reason ("The server runs build abc1234, you have def5678", "Wrong password", "The server is full"). A connection that has not passed within 5 seconds is dropped, and one address gets 5 attempts per 10 seconds. A player host sets the password on the lobby screen.
 - The server bounds every remote client's input before simulating it (stick range, pitch limit, yaw wrap, press edges, the sender's own character; `InputSanitizer`) and kicks a connection after 30 corrected frames. Input a real client produces passes unchanged.
-- Someone joining a match in progress is sent the map and spawned into it. A dedicated server has no lobby phase: its match runs from the start.
+- Someone joining during the lobby phase is sent to the hub; someone joining a match in progress is sent the map and spawned into it. A dedicated server's match runs from the start, unless it is started with `-lobby`.
 - In a free-for-all each player wears their own colour of the palette (by lobby slot); in a team game everyone on a team wears the team's colour. With friendly fire off, hits from team-mates do no damage.
 - Palettes are on `PlayerMaterialManager` (NetworkManager prefab). With none authored, three are built in (Classic, Colour-blind safe, Neon). A colour with no materials of its own is made by recolouring the template player set (`PlayerColorizer`); Classic's blue and red are the authored sets.
 - The player limit is enforced by the transport. 32 is the most we claim to support: every player's state goes to every other player each tick, so bandwidth grows with the square of the count.
@@ -90,6 +93,7 @@ Builds/Server-Windows/GAUTNLET.exe -batchmode -nographics -server -logFile - -po
 | `-nodiscovery` | | Do not answer LAN searches; the default now, kept so old command lines work, and wins over `-lan` |
 | `-allowmismatch` | off | Let editor clients past the build check (the protocol must still match) |
 | `-diagnostics` | off | Allow the paired capture tool's sockets and threads (development builds only; the capture tool does not exist in release builds) |
+| `-lobby` | off | Start in the lobby hub and wait: the first player to join owns the lobby, sets the rules and map, and starts the match. `-map` is the map the lobby starts with. Without it the match runs from the start, as before |
 
 The process exits with code 1 if it cannot start (bad argument, unknown map, port in use). Once clients can join it logs `[DedicatedServer] Ready.` with its build id, port, whether a password is set and whether diagnostics are on (the deploy check waits for this line).
 
