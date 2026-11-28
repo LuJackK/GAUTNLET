@@ -45,3 +45,10 @@ __pycache__/
 /*.csproj
 /*.sln
 /*.slnx
+
+# Written by BuildIdentityStamp for the length of a player build, then removed.
+/Assets/Resources/BuildId.txt
+/Assets/Resources/BuildId.txt.meta
+
+# The itch.io target for Tools/Server/publish-client.sh, local to each machine.
+/Tools/Server/publish.local.conf

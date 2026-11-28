@@ -17,6 +17,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Maps/Map2.unity
     guid: 01e4573a8f9c5b347924f6f4cc1127ec
+  - enabled: 1
+    path: Assets/Scenes/Maps/LobbyHub.unity
+    guid: 193d34a91cbd6c64bb7d5add12482206
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

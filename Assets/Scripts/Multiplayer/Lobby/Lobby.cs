@@ -12,35 +12,53 @@ using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
 namespace GAUNTLET.Networking
 {
     /// <summary>
-    /// The session's lobby: its rules, who is in it, and whether the match has begun.
+    /// The session's lobby: its rules, who is in it, who owns it, and which scene is being played.
     ///
     /// One exists per process, created on first use, and <see cref="GameSession"/> binds it to
     /// the NetworkManager. The server owns the state and sends all of it to everyone whenever
     /// anything changes (<see cref="LobbyStateBroadcast"/>); it travels as FishNet broadcasts, so
     /// there is no networked object and it works before any scene is loaded. Clients ask for
-    /// changes about themselves with <see cref="LobbyRequestBroadcast"/>. Rules and the start of
-    /// the match are changed only by code running in the server's process: the host's lobby
-    /// screen, or the dedicated server's command line.
+    /// changes with <see cref="LobbyRequestBroadcast"/>: about themselves (name, team), or, from
+    /// the lobby owner only, about the session (rules, start, return to lobby, kick). The host's
+    /// own lobby screen sends the same requests, so every change takes the one path through
+    /// <see cref="ServerHandleRequest"/>.
     ///
-    /// Nobody has a character while <see cref="Phase"/> is Lobby. <see cref="ServerStartMatch"/>
-    /// loads the map for everyone and <see cref="MatchStarted"/> tells PlayerSpawnService to
-    /// spawn them. A client that connects during a match is sent the map and spawned once it has
-    /// loaded it. A dedicated server and direct play skip the lobby phase
-    /// (<see cref="ServerBeginMatch"/>).
+    /// With a hub (<see cref="ServerConfigure"/> with lobbyInHub: a player host's lobby, or a
+    /// dedicated server with -lobby) the lobby phase is played in the <c>LobbyHub</c> scene,
+    /// loaded as a FishNet global scene: everyone has a character there.
+    /// <see cref="ServerStartMatch"/> loads the map in its place and <see cref="ServerReturnToLobby"/>
+    /// loads the hub again; <see cref="PlaySceneLeaving"/> and <see cref="PlaySceneReady"/> tell
+    /// PlayerSpawnService to take everyone's character away and to spawn them in the new scene.
+    /// Without a hub nobody has a character until the match. A client that connects is sent
+    /// whichever scene is being played and spawned once it has loaded it. A dedicated server in
+    /// its default mode and direct play skip the lobby phase (<see cref="ServerBeginMatch"/>).
     /// </summary>
     public sealed class Lobby : MonoBehaviour
     {
         private const string PlayerNameKey = "gauntlet.playerName";
-        private const float MapLoadTimeoutSeconds = 60f;
+        private const float SceneLoadTimeoutSeconds = 60f;
+        private const float KickNoticeSeconds = 0.3f;
+        /// <summary>
+        /// Connections the transport accepts beyond the player limit, so that someone joining a
+        /// full session reaches the login check and is told it is full instead of timing out.
+        /// </summary>
+        public const int SpareConnections = 4;
 
         private static Lobby _instance;
 
         private readonly LobbyRoster _roster = new LobbyRoster();
+        private readonly HashSet<string> _sessionScenes = new HashSet<string>();
         private LobbySettings _settings = LobbySettings.Default(null);
         private bool _advertise;
         private LanAdvertiser _advertiser;
         private string _serverId;
         private Coroutine _loadRoutine;
+        // Server only, never sent to clients.
+        private string _password = string.Empty;
+        private bool _rejectEditorClients;
+        private bool _useHub;
+        private bool _ownersEnabled = true;
+        private int _lastOwnerId = -1;
 
         /// <summary>The lobby, created if this process does not have one yet.</summary>
         public static Lobby Instance
@@ -68,20 +86,43 @@ namespace GAUNTLET.Networking
             return lobby != null;
         }
 
+        /// <summary>The hub scene is in this build.</summary>
+        public static bool HubAvailable => Application.CanStreamedLevelBeLoaded(LobbyRules.HubSceneName);
+
         public NetworkManager Manager { get; private set; }
         public LobbySettings Settings => _settings;
         public LobbyPhase Phase { get; private set; }
         public IReadOnlyList<LobbyPlayer> Players => _roster.Players;
-        /// <summary>Server only: the scene the match is played in. Invalid outside a match.</summary>
-        public Scene MatchScene { get; private set; }
+        /// <summary>For tests: the server's roster.</summary>
+        internal LobbyRoster Roster => _roster;
+        /// <summary>
+        /// Server only: the scene characters live in. The hub during the lobby phase (when there
+        /// is a hub), the map during a match, invalid while loading or without a hub.
+        /// </summary>
+        public Scene PlayScene { get; private set; }
+        /// <summary>The lobby phase is being played in the hub scene right now. Known on every peer.</summary>
+        public bool InHub { get; private set; }
+        /// <summary>This session plays its lobby phase in the hub, so Return to lobby exists. Known on every peer.</summary>
+        public bool HubEnabled { get; private set; }
+        /// <summary>
+        /// Server only: characters may exist now. In a match, and in the lobby phase while the
+        /// hub is up. Not while a scene is loading.
+        /// </summary>
+        public bool CharactersMaySpawn =>
+            PlayScene.IsValid() && PlayScene.isLoaded &&
+            (Phase == LobbyPhase.InMatch || (Phase == LobbyPhase.Lobby && InHub));
         /// <summary>True in the process that runs the session, a player host's included.</summary>
         public bool IsServer => Manager != null && Manager.IsServerStarted;
         public bool IsClient => Manager != null && Manager.IsClientStarted;
+        /// <summary>Server only: whether joining needs a password. The password itself stays on the server.</summary>
+        public bool ServerHasPassword => !string.IsNullOrEmpty(_password);
 
         /// <summary>Settings, phase or roster changed. Raised on every peer.</summary>
         public event Action Changed;
-        /// <summary>Server only: the map is loaded and characters may be spawned.</summary>
-        public event Action MatchStarted;
+        /// <summary>Server only: the hub or the map is loaded and characters may be spawned in it.</summary>
+        public event Action PlaySceneReady;
+        /// <summary>Server only: the scene being played is about to be replaced; characters must go.</summary>
+        public event Action PlaySceneLeaving;
         public event Action<NetworkManager> ManagerBound;
 
         /// <summary>This machine's player name, kept between runs.</summary>
@@ -137,6 +178,7 @@ namespace GAUNTLET.Networking
             manager.ClientManager.OnClientConnectionState += OnClientConnectionState;
             manager.ClientManager.OnAuthenticated += OnClientAuthenticated;
             manager.ClientManager.RegisterBroadcast<LobbyStateBroadcast>(OnState);
+            manager.SceneManager.OnLoadEnd += OnAnyLoadEnd;
             ManagerBound?.Invoke(manager);
         }
 
@@ -152,6 +194,7 @@ namespace GAUNTLET.Networking
                 Manager.ClientManager.OnClientConnectionState -= OnClientConnectionState;
                 Manager.ClientManager.OnAuthenticated -= OnClientAuthenticated;
                 Manager.ClientManager.UnregisterBroadcast<LobbyStateBroadcast>(OnState);
+                Manager.SceneManager.OnLoadEnd -= OnAnyLoadEnd;
             }
 
             bool hadSession = Phase != LobbyPhase.None || _roster.Count > 0;
@@ -160,15 +203,23 @@ namespace GAUNTLET.Networking
                 ResetSession();
         }
 
-        ///// Server /////
+        ///// Server: configuration /////
 
         /// <summary>
         /// Sets the session's rules, before the server starts or while it runs. With
-        /// <paramref name="advertise"/> the server answers LAN searches.
+        /// <paramref name="advertise"/> the server answers LAN searches. With
+        /// <paramref name="lobbyInHub"/> the lobby phase is played in the hub scene (when the build
+        /// has it). <paramref name="owners"/>: whether a player owns the lobby; off for a dedicated
+        /// server outside lobby mode, whose rules come from its command line.
         /// </summary>
-        public void ServerConfigure(LobbySettings settings, bool advertise)
+        public void ServerConfigure(LobbySettings settings, bool advertise, bool lobbyInHub = false, bool owners = true)
         {
             _advertise = advertise;
+            _ownersEnabled = owners;
+            _useHub = lobbyInHub && HubAvailable;
+            if (lobbyInHub && !_useHub)
+                Debug.LogWarning($"Lobby: the hub scene '{LobbyRules.HubSceneName}' is not in the build's scene list; the lobby waits in the menu instead.");
+            HubEnabled = _useHub;
             ServerApplySettings(settings);
             if (IsServer)
             {
@@ -177,6 +228,34 @@ namespace GAUNTLET.Networking
                 else
                     StopAdvertising();
             }
+        }
+
+        /// <summary>
+        /// Who the login check (<see cref="GauntletAuthenticator"/>) lets in, beyond matching builds:
+        /// the join password (empty for none) and, for a dedicated server without -allowmismatch,
+        /// no editor clients. Kept until the server stops.
+        /// </summary>
+        public void ServerSetAccess(string password, bool rejectEditorClients)
+        {
+            _password = password ?? string.Empty;
+            _rejectEditorClients = rejectEditorClients;
+        }
+
+        /// <summary>Sets or clears the join password; applies to whoever joins next.</summary>
+        public void ServerSetPassword(string password)
+        {
+            _password = password != null ? password.Trim() : string.Empty;
+        }
+
+        /// <summary>The login check's rules for this session (build and protocol are filled in by the check).</summary>
+        public JoinPolicy ServerJoinPolicy()
+        {
+            return new JoinPolicy
+            {
+                password = _password,
+                rejectEditorClients = _rejectEditorClients,
+                maxPlayers = _settings.maxPlayers,
+            };
         }
 
         /// <summary>Changes the rules of a running or about-to-run session.</summary>
@@ -197,9 +276,12 @@ namespace GAUNTLET.Networking
                 Changed?.Invoke();
         }
 
+        ///// Server: scenes /////
+
         /// <summary>
-        /// Lobby to match: loads the map for everyone, then lets characters spawn. Only from the
-        /// lobby phase. False when it cannot start (not the server, unknown map).
+        /// Lobby to match: loads the map for everyone in place of the hub (or the menu), then lets
+        /// characters spawn there. Only from the lobby phase. False when it cannot start (not the
+        /// server, not in the lobby phase, unknown map).
         /// </summary>
         public bool ServerStartMatch()
         {
@@ -207,18 +289,38 @@ namespace GAUNTLET.Networking
                 return false;
 
             string map = _settings.map;
-            if (string.IsNullOrEmpty(map) || !Application.CanStreamedLevelBeLoaded(map))
+            if (!LobbyRules.IsPlayableMap(map, Application.CanStreamedLevelBeLoaded))
             {
-                Debug.LogError($"Lobby: map '{map}' is not in the build's scene list; the match cannot start.");
+                Debug.LogError($"Lobby: map '{map}' is not a playable scene in the build's scene list; the match cannot start.");
                 return false;
             }
 
-            _loadRoutine = StartCoroutine(LoadMatch(map));
+            Debug.Log($"[Lobby] Starting the match on {map}.");
+            _loadRoutine = StartCoroutine(LoadPlayScene(map, toMatch: true));
             return true;
         }
 
-        private IEnumerator LoadMatch(string map)
+        /// <summary>
+        /// Match to lobby: loads the hub again for everyone and respawns them there. The one way
+        /// back, for the owner's button now and for round-end code later. False without a hub or
+        /// outside a match.
+        /// </summary>
+        public bool ServerReturnToLobby()
         {
+            if (!IsServer || Phase != LobbyPhase.InMatch || !_useHub)
+                return false;
+
+            Debug.Log("[Lobby] Returning everyone to the lobby hub.");
+            _loadRoutine = StartCoroutine(LoadPlayScene(LobbyRules.HubSceneName, toMatch: false));
+            return true;
+        }
+
+        private IEnumerator LoadPlayScene(string sceneName, bool toMatch)
+        {
+            // Characters belong to the scene being left; take them away before it unloads.
+            PlaySceneLeaving?.Invoke();
+            PlayScene = default;
+            InHub = false;
             SetPhaseServer(LobbyPhase.Loading);
 
             NetworkManager manager = Manager;
@@ -231,14 +333,14 @@ namespace GAUNTLET.Networking
             manager.SceneManager.OnLoadEnd += onLoadEnd;
 
             // A global scene: everyone connected is told to load it, as is everyone who connects
-            // later, and whatever they had loaded (the menu) is unloaded.
-            SceneLookupData lookup = new SceneLookupData(map);
+            // later, and whatever they had loaded (the menu, the hub, the last map) is unloaded.
+            SceneLookupData lookup = new SceneLookupData(sceneName);
             SceneLoadData load = new SceneLoadData(lookup);
             load.ReplaceScenes = ReplaceOption.All;
             load.PreferredActiveScene = new PreferredScene(lookup);
             manager.SceneManager.LoadGlobalScenes(load);
 
-            float deadline = Time.realtimeSinceStartup + MapLoadTimeoutSeconds;
+            float deadline = Time.realtimeSinceStartup + SceneLoadTimeoutSeconds;
             while (!finished && manager != null && manager.IsServerStarted && Time.realtimeSinceStartup <= deadline)
                 yield return null;
 
@@ -248,15 +350,30 @@ namespace GAUNTLET.Networking
             if (manager == null || manager != Manager || !manager.IsServerStarted)
                 yield break;
 
-            Scene scene = UnitySceneManager.GetSceneByName(map);
+            Scene scene = UnitySceneManager.GetSceneByName(sceneName);
             if (!scene.isLoaded)
             {
-                Debug.LogError($"Lobby: map '{map}' did not load; back to the lobby.");
-                SetPhaseServer(LobbyPhase.Lobby);
+                Debug.LogError($"Lobby: '{sceneName}' did not load.");
+                if (toMatch && _useHub)
+                    _loadRoutine = StartCoroutine(LoadPlayScene(LobbyRules.HubSceneName, toMatch: false));
+                else
+                    SetPhaseServer(LobbyPhase.Lobby);
                 yield break;
             }
 
-            ServerBeginMatch(scene);
+            if (toMatch)
+                ServerBeginMatch(scene);
+            else
+                ServerBeginHub(scene);
+        }
+
+        private void ServerBeginHub(Scene hub)
+        {
+            PlayScene = hub;
+            InHub = true;
+            Phase = LobbyPhase.Lobby;
+            ServerBroadcastState();
+            PlaySceneReady?.Invoke();
         }
 
         /// <summary>
@@ -266,20 +383,23 @@ namespace GAUNTLET.Networking
         /// </summary>
         public void ServerBeginMatch(Scene scene)
         {
-            MatchScene = scene;
+            PlayScene = scene;
+            InHub = false;
             if (string.IsNullOrEmpty(_settings.map))
                 _settings.map = scene.name;
             Phase = LobbyPhase.InMatch;
             if (IsServer)
             {
                 ServerBroadcastState();
-                MatchStarted?.Invoke();
+                PlaySceneReady?.Invoke();
             }
             else
             {
                 Changed?.Invoke();
             }
         }
+
+        ///// Server: players /////
 
         public bool ServerSetTeam(int clientId, int team)
         {
@@ -299,6 +419,91 @@ namespace GAUNTLET.Networking
             return player;
         }
 
+        /// <summary>
+        /// Removes a player from the session: they are told why, then disconnected. Nobody can
+        /// kick the player host or themselves. False when there is no such player.
+        /// </summary>
+        public bool ServerKick(int clientId, string reason)
+        {
+            if (!IsServer || !_roster.TryGet(clientId, out LobbyPlayer player) || player.isHost)
+                return false;
+            if (!Manager.ServerManager.Clients.TryGetValue(clientId, out NetworkConnection connection) || connection == null)
+                return false;
+
+            Debug.Log($"[Lobby] Kicking client {clientId} ('{player.name}'): {reason}");
+            Manager.ServerManager.Broadcast(connection, new SessionNoticeBroadcast { message = reason });
+            StartCoroutine(DisconnectSoon(connection));
+            return true;
+        }
+
+        private IEnumerator DisconnectSoon(NetworkConnection connection)
+        {
+            yield return new WaitForSecondsRealtime(KickNoticeSeconds);
+            if (connection != null && connection.IsActive && !connection.Disconnecting)
+                connection.Disconnect(true);
+        }
+
+        /// <summary>
+        /// Applies one request from a client. Name and team are anyone's to change about
+        /// themselves; everything that changes the session is the lobby owner's alone, and from
+        /// anyone else it is ignored and logged. True when the request was carried out.
+        /// </summary>
+        public bool ServerHandleRequest(int senderClientId, LobbyRequestBroadcast request)
+        {
+            if (!IsServer)
+                return false;
+
+            if (LobbyRequests.OwnerOnly(request.kind) && !_roster.IsOwner(senderClientId))
+            {
+                string owner = _roster.TryGetOwner(out LobbyPlayer current) ? $"client {current.clientId}" : "nobody";
+                Debug.LogWarning($"[Lobby] Ignored {request.kind} from client {senderClientId}: only the lobby owner ({owner}) may do that.");
+                return false;
+            }
+
+            switch (request.kind)
+            {
+                case LobbyRequestKind.SetName:
+                    if (!_roster.Rename(senderClientId, request.text))
+                        return false;
+                    ServerBroadcastState();
+                    return true;
+
+                case LobbyRequestKind.SetTeam:
+                    return ServerSetTeam(senderClientId, request.value);
+
+                case LobbyRequestKind.SetSettings:
+                    if (Phase != LobbyPhase.Lobby)
+                    {
+                        Debug.LogWarning($"[Lobby] Ignored SetSettings from client {senderClientId}: the rules only change in the lobby.");
+                        return false;
+                    }
+                    LobbySettings requested = request.settings;
+                    if (!LobbyRules.IsPlayableMap(requested.map, Application.CanStreamedLevelBeLoaded))
+                        requested.map = _settings.map;
+                    ServerApplySettings(requested);
+                    return true;
+
+                case LobbyRequestKind.StartMatch:
+                    if (ServerStartMatch())
+                        return true;
+                    Debug.LogWarning($"[Lobby] StartMatch from client {senderClientId} not possible now (phase {Phase}).");
+                    return false;
+
+                case LobbyRequestKind.ReturnToLobby:
+                    if (ServerReturnToLobby())
+                        return true;
+                    Debug.LogWarning($"[Lobby] ReturnToLobby from client {senderClientId} not possible now (phase {Phase}, hub {(_useHub ? "on" : "off")}).");
+                    return false;
+
+                case LobbyRequestKind.Kick:
+                    if (request.value == senderClientId)
+                        return false;
+                    string by = _roster.TryGet(senderClientId, out LobbyPlayer kicker) ? kicker.name : "the lobby owner";
+                    return ServerKick(request.value, $"You were removed from the lobby by {by}.");
+            }
+            return false;
+        }
+
         private void OnServerConnectionState(ServerConnectionStateArgs args)
         {
             if (args.ConnectionState == LocalConnectionState.Started)
@@ -311,8 +516,10 @@ namespace GAUNTLET.Networking
                 if (_advertise)
                     StartAdvertising();
                 Changed?.Invoke();
-                if (Phase == LobbyPhase.InMatch)
-                    MatchStarted?.Invoke();
+                if (Phase == LobbyPhase.Lobby && _useHub && _loadRoutine == null)
+                    _loadRoutine = StartCoroutine(LoadPlayScene(LobbyRules.HubSceneName, toMatch: false));
+                else if (Phase == LobbyPhase.InMatch)
+                    PlaySceneReady?.Invoke();
             }
             else if (args.ConnectionState == LocalConnectionState.Stopped)
             {
@@ -330,29 +537,26 @@ namespace GAUNTLET.Networking
 
         private void OnRemoteConnectionState(NetworkConnection connection, RemoteConnectionStateArgs args)
         {
-            if (args.ConnectionState == RemoteConnectionState.Stopped && _roster.Remove(connection.ClientId))
-                ServerBroadcastState();
+            if (args.ConnectionState != RemoteConnectionState.Stopped)
+                return;
+            ServerInputGuard.Forget(connection.ClientId);
+            if (!_roster.Remove(connection.ClientId))
+                return;
+            ServerBroadcastState();
+
+            // A lobby-mode dedicated server that everyone left mid-match goes back to the hub,
+            // so the next group starts in the lobby.
+            if (_roster.Count == 0 && Phase == LobbyPhase.InMatch && _useHub && !Manager.IsClientStarted)
+                ServerReturnToLobby();
         }
 
         private void OnRequest(NetworkConnection connection, LobbyRequestBroadcast request, Channel channel)
         {
             if (connection == null || !IsServer)
                 return;
-
-            bool changed = false;
-            switch (request.kind)
-            {
-                case LobbyRequestKind.SetName:
-                    ServerEnsurePlayer(connection);
-                    changed = _roster.Rename(connection.ClientId, request.text);
-                    break;
-                case LobbyRequestKind.SetTeam:
-                    changed = _roster.SetTeam(connection.ClientId, request.value, _settings.teamCount);
-                    break;
-            }
-
-            if (changed)
-                ServerBroadcastState();
+            if (request.kind == LobbyRequestKind.SetName)
+                ServerEnsurePlayer(connection);
+            ServerHandleRequest(connection.ClientId, request);
         }
 
         private void SetPhaseServer(LobbyPhase phase)
@@ -369,12 +573,24 @@ namespace GAUNTLET.Networking
             // Which connection is the host's own is only known once that client has connected.
             foreach (NetworkConnection connection in Manager.ServerManager.Clients.Values)
                 _roster.SetHost(connection.ClientId, connection.IsHost);
+            _roster.UpdateOwner(_ownersEnabled);
+            int ownerId = _roster.OwnerId;
+            if (ownerId != _lastOwnerId)
+            {
+                _lastOwnerId = ownerId;
+                if (_roster.TryGetOwner(out LobbyPlayer owner))
+                    Debug.Log($"[Lobby] Lobby owner is now client {owner.clientId} ('{owner.name}').");
+                else if (_ownersEnabled)
+                    Debug.Log("[Lobby] The lobby has no owner (nobody is in it).");
+            }
 
             Manager.ServerManager.Broadcast(new LobbyStateBroadcast
             {
                 settings = _settings,
                 phase = Phase,
                 players = _roster.ToArray(),
+                inHub = InHub,
+                hubEnabled = _useHub,
             });
             UpdateAdvertisement();
             Changed?.Invoke();
@@ -383,7 +599,7 @@ namespace GAUNTLET.Networking
         private void ApplyMaxPlayers()
         {
             if (Manager != null && Manager.TransportManager != null && Manager.TransportManager.Transport != null)
-                Manager.TransportManager.Transport.SetMaximumClients(_settings.maxPlayers);
+                Manager.TransportManager.Transport.SetMaximumClients(_settings.maxPlayers + SpareConnections);
         }
 
         private void StartAdvertising()
@@ -426,10 +642,18 @@ namespace GAUNTLET.Networking
             }
             StopAdvertising();
             _advertise = false;
+            _password = string.Empty;
+            _rejectEditorClients = false;
+            _useHub = false;
+            _ownersEnabled = true;
+            _lastOwnerId = -1;
+            ServerInputGuard.Clear();
             _roster.Clear();
             _settings = LobbySettings.Default(null);
             Phase = LobbyPhase.None;
-            MatchScene = default;
+            PlayScene = default;
+            InHub = false;
+            HubEnabled = false;
             Changed?.Invoke();
         }
 
@@ -454,6 +678,11 @@ namespace GAUNTLET.Networking
             return clientId >= 0 && _roster.TryGet(clientId, out player);
         }
 
+        public bool TryGetOwner(out LobbyPlayer owner) => _roster.TryGetOwner(out owner);
+
+        /// <summary>This peer's player owns the lobby: the rules, Start, Kick and Return to lobby are theirs.</summary>
+        public bool IsLocalOwner => TryGetLocalPlayer(out LobbyPlayer me) && me.isOwner;
+
         /// <summary>Saves this machine's player name and, in a session, tells the server.</summary>
         public void SetLocalName(string name)
         {
@@ -466,6 +695,21 @@ namespace GAUNTLET.Networking
         {
             SendRequest(new LobbyRequestBroadcast { kind = LobbyRequestKind.SetTeam, value = team });
         }
+
+        /// <summary>Owner only (the server checks): new rules for the session.</summary>
+        public void RequestSettings(LobbySettings settings)
+        {
+            SendRequest(new LobbyRequestBroadcast { kind = LobbyRequestKind.SetSettings, settings = settings });
+        }
+
+        /// <summary>Owner only (the server checks).</summary>
+        public void RequestStartMatch() => SendRequest(new LobbyRequestBroadcast { kind = LobbyRequestKind.StartMatch });
+
+        /// <summary>Owner only (the server checks).</summary>
+        public void RequestReturnToLobby() => SendRequest(new LobbyRequestBroadcast { kind = LobbyRequestKind.ReturnToLobby });
+
+        /// <summary>Owner only (the server checks).</summary>
+        public void RequestKick(int clientId) => SendRequest(new LobbyRequestBroadcast { kind = LobbyRequestKind.Kick, value = clientId });
 
         private void SendRequest(LobbyRequestBroadcast request)
         {
@@ -489,14 +733,36 @@ namespace GAUNTLET.Networking
                 return;
             _settings = state.settings;
             Phase = state.phase;
+            InHub = state.inHub;
+            HubEnabled = state.hubEnabled;
             _roster.Replace(state.players);
             Changed?.Invoke();
         }
 
+        // Scenes the session loaded (hub, maps): leaving the session from one of them goes back
+        // to the menu, since nothing else would.
+        private void OnAnyLoadEnd(SceneLoadEndEventArgs args)
+        {
+            if (args.LoadedScenes == null)
+                return;
+            foreach (Scene scene in args.LoadedScenes)
+                if (scene.IsValid())
+                    _sessionScenes.Add(scene.name);
+        }
+
         private void OnClientConnectionState(ClientConnectionStateArgs args)
         {
-            if (args.ConnectionState == LocalConnectionState.Stopped && !IsServer && Phase != LobbyPhase.None)
+            if (args.ConnectionState != LocalConnectionState.Stopped)
+                return;
+
+            if (!IsServer && Phase != LobbyPhase.None)
                 ResetSession();
+
+            Scene active = UnitySceneManager.GetActiveScene();
+            bool inSessionScene = active.IsValid() && _sessionScenes.Contains(active.name);
+            _sessionScenes.Clear();
+            if (inSessionScene && GameSession.ReturnToMenuWhenSessionEnds)
+                GameSession.ReturnToMenu();
         }
     }
 }

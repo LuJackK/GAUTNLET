@@ -1,8 +1,13 @@
+using System;
 using System.Collections;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.Tasks;
 using FishNet.Managing;
 using FishNet.Transporting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
 
 namespace GAUNTLET.Networking
 {
@@ -18,8 +23,9 @@ namespace GAUNTLET.Networking
     ///
     /// The ways in:
     /// <list type="bullet">
-    /// <item><see cref="HostLobby"/>: server plus local client, waiting in the lobby. The host
-    /// starts the match from the lobby screen (<see cref="Lobby.ServerStartMatch"/>).</item>
+    /// <item><see cref="HostLobby"/>: server plus local client, in the lobby hub (LobbyHub, a
+    /// global scene) where everyone can move and fight. The host owns the lobby and starts the
+    /// match from the lobby overlay (Tab); Return to lobby brings everyone back.</item>
     /// <item><see cref="HostMatch"/>: server, map, then the local client, with no lobby phase
     /// (the tutorial).</item>
     /// <item><see cref="Join"/>: a client of someone else's session, lobby or match.</item>
@@ -33,8 +39,29 @@ namespace GAUNTLET.Networking
     /// </summary>
     public static class GameSession
     {
-        public const string MenuSceneName = "MenuScreen";
+        public const string MenuSceneName = LobbyRules.MenuSceneName;
         private const string NetworkManagerResource = "NetworkManager";
+
+        /// <summary>
+        /// When a session this client was in ends while it is in a scene the session loaded (the
+        /// hub, a map), go back to the menu. Tests that run sessions in their own scenes turn it off.
+        /// </summary>
+        public static bool ReturnToMenuWhenSessionEnds { get; set; } = true;
+        private static bool _returningToMenu;
+
+        /// <summary>Loads the main menu, once, if it is not already up.</summary>
+        public static void ReturnToMenu()
+        {
+            if (_returningToMenu)
+                return;
+            Scene active = SceneManager.GetActiveScene();
+            if (active.IsValid() && active.name == MenuSceneName)
+                return;
+            if (!Application.CanStreamedLevelBeLoaded(MenuSceneName))
+                return;
+            _returningToMenu = true;
+            SceneManager.LoadScene(MenuSceneName);
+        }
 
         /// <summary>The session's NetworkManager, instantiated from the prefab if there is none yet.</summary>
         public static NetworkManager EnsureNetworkManager()
@@ -61,15 +88,17 @@ namespace GAUNTLET.Networking
         }
 
         /// <summary>
-        /// Hosts a lobby: the server starts, then the local client joins it. Nobody has a
-        /// character until the host starts the match.
+        /// Hosts a lobby: the server starts, loads the lobby hub, and the local client joins it.
+        /// Everyone who joins plays in the hub until the host starts the match. Without the hub
+        /// in the build, the lobby waits in the menu and nobody has a character until the match.
         /// </summary>
         public static void HostLobby(NetworkManager manager, LobbySettings settings, bool advertise = true)
         {
             if (manager == null || manager.ServerManager.Started)
                 return;
 
-            Lobby.Instance.ServerConfigure(settings, advertise);
+            JoinStatus.Clear();
+            Lobby.Instance.ServerConfigure(settings, advertise, lobbyInHub: true);
             StartHost(manager);
         }
 
@@ -126,18 +155,99 @@ namespace GAUNTLET.Networking
             manager.ClientManager.StartConnection();
         }
 
-        /// <summary>Connects to a session as a client.</summary>
-        public static void Join(NetworkManager manager, string address, ushort? port = null)
+        /// <summary>
+        /// A join ended before reaching the server: the address could not be resolved or the
+        /// client could not start. The text is for the player. A refusal by the server arrives
+        /// later, as the client stopping; <see cref="JoinStatus"/> holds the reason either way.
+        /// </summary>
+        public static event Action<string> JoinFailed;
+
+        /// <summary>True while a host name is being looked up for <see cref="Join"/>.</summary>
+        public static bool Resolving { get; private set; }
+
+        /// <summary>
+        /// Connects to a session as a client. <paramref name="address"/> is an IP address or a
+        /// host name; a name is looked up first (IPv4 preferred), so the transport is always
+        /// given an address. <paramref name="password"/> goes to the login check.
+        /// </summary>
+        public static void Join(NetworkManager manager, string address, ushort? port = null, string password = null)
         {
-            if (manager == null || manager.ClientManager.Started)
+            if (manager == null || manager.ClientManager.Started || Resolving)
                 return;
 
             Transport transport = manager.TransportManager.Transport;
             if (port.HasValue)
                 transport.SetPort(port.Value);
-            transport.SetClientAddress(string.IsNullOrWhiteSpace(address) ? "localhost" : address.Trim());
-            Debug.Log($"GameSession: joining {transport.GetClientAddress()}:{transport.GetPort()}.");
-            manager.ClientManager.StartConnection();
+            string host = string.IsNullOrWhiteSpace(address) ? "localhost" : address.Trim();
+            string target = $"{host}:{transport.GetPort()}";
+            JoinStatus.BeginAttempt(target);
+
+            GauntletAuthenticator authenticator = GauntletAuthenticator.Find(manager);
+            if (authenticator != null)
+                authenticator.ClientPassword = password ?? string.Empty;
+
+            if (IPAddress.TryParse(host, out _))
+            {
+                Connect(manager, host, target);
+                return;
+            }
+            Lobby.Instance.StartCoroutine(ResolveAndConnect(manager, host, target));
+        }
+
+        private static IEnumerator ResolveAndConnect(NetworkManager manager, string host, string target)
+        {
+            Resolving = true;
+            JoinStatus.SetProgress($"Looking up {host}…");
+            Task<IPAddress[]> lookup;
+            try
+            {
+                lookup = Dns.GetHostAddressesAsync(host);
+            }
+            catch (Exception e)
+            {
+                lookup = Task.FromException<IPAddress[]>(e);
+            }
+            while (!lookup.IsCompleted)
+                yield return null;
+            Resolving = false;
+
+            IPAddress chosen = lookup.Status == TaskStatus.RanToCompletion ? PickAddress(lookup.Result) : null;
+            if (chosen == null)
+            {
+                string reason = lookup.Exception != null ? lookup.Exception.GetBaseException().Message : "no address";
+                FailJoin($"Could not find the server '{host}' ({reason}). Check the address.");
+                yield break;
+            }
+            if (manager == null || manager.ClientManager.Started)
+                yield break;
+            Connect(manager, chosen.ToString(), target);
+        }
+
+        /// <summary>An IPv4 address if there is one (the server listens on IPv4), else the first.</summary>
+        public static IPAddress PickAddress(IPAddress[] addresses)
+        {
+            if (addresses == null || addresses.Length == 0)
+                return null;
+            foreach (IPAddress candidate in addresses)
+                if (candidate.AddressFamily == AddressFamily.InterNetwork)
+                    return candidate;
+            return addresses[0];
+        }
+
+        private static void Connect(NetworkManager manager, string ip, string target)
+        {
+            Transport transport = manager.TransportManager.Transport;
+            transport.SetClientAddress(ip);
+            Debug.Log($"GameSession: joining {target}{(ip == target.Substring(0, target.LastIndexOf(':')) ? string.Empty : $" ({ip})")}.");
+            if (!manager.ClientManager.StartConnection())
+                FailJoin($"Could not start connecting to {target}.");
+        }
+
+        private static void FailJoin(string message)
+        {
+            Debug.LogWarning($"GameSession: {message}");
+            JoinStatus.Fail(message);
+            JoinFailed?.Invoke(message);
         }
 
         /// <summary>Leaves the session; a host takes it down with them.</summary>
@@ -146,6 +256,7 @@ namespace GAUNTLET.Networking
             if (manager == null)
                 return;
 
+            JoinStatus.MarkLeaving();
             if (manager.ClientManager.Started)
                 manager.ClientManager.StopConnection();
             if (manager.ServerManager.Started)
@@ -202,6 +313,7 @@ namespace GAUNTLET.Networking
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Initialize()
         {
+            _returningToMenu = false;
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneLoaded += OnSceneLoaded;
             TryStartDirectPlay();
@@ -209,6 +321,8 @@ namespace GAUNTLET.Networking
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            if (scene.name == MenuSceneName)
+                _returningToMenu = false;
             TryStartDirectPlay();
         }
 

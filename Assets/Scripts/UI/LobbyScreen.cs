@@ -1,28 +1,40 @@
+using System.Collections.Generic;
+using System.IO;
 using FishNet.Managing;
 using FishNet.Transporting;
 using Fragsurf.Movement;
 using GAUNTLET.Networking;
 using TMPro;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace GAUNTLET.UI
 {
     /// <summary>
-    /// The waiting room. Created at startup, persists across scenes and builds its own canvas in
-    /// code, like the in-game menu. It shows itself whenever this peer is connecting to a
-    /// session, or is in one whose match has not begun, and hides once the match is running.
+    /// The lobby overlay. Created at startup, persists across scenes and builds its own canvas in
+    /// code, like the in-game menu.
     ///
-    /// Everyone sees the roster and the rules, can rename themselves and, in a team game, change
-    /// team. The process that hosts the session also gets the rules as buttons and Start.
-    /// It only reads <see cref="Lobby"/> and calls it; all the state is there.
+    /// In the lobby hub, and during a match, it is an overlay the player opens and closes with
+    /// <see cref="ToggleKey"/> (Tab); a line at the top of the screen says so while in the hub. It
+    /// shows by itself while connecting, while a scene loads, and in a lobby without a hub (which
+    /// waits in the menu).
+    ///
+    /// Everyone sees the roster, the teams and the rules, can rename themselves and, in a team
+    /// game, change team. The lobby owner (<see cref="LobbyPlayer.isOwner"/>) also gets the rules
+    /// and the map as buttons, Start match, Kick on each row, and Return to lobby during a match.
+    /// Every change is a request to the server (<see cref="Lobby.RequestSettings"/> and the
+    /// others), the host's own included; the server checks the sender is the owner. The host
+    /// process alone also sees the join password field.
     /// </summary>
     [AddComponentMenu("")]
     public sealed class LobbyScreen : MonoBehaviour
     {
+        public const KeyCode ToggleKey = KeyCode.Tab;
+
         private const float PanelWidth = 1180f;
         private const float SideColumnWidth = 360f;
-        private const float BodyHeight = 500f;
+        private const float BodyHeight = 620f;
         private const float RosterHeaderHeight = 34f;
         private const int RosterColumns = 2;
         private const float RosterSpacing = 8f;
@@ -31,6 +43,8 @@ namespace GAUNTLET.UI
 
         private GameObject root;
         private GameObject body;
+        private GameObject hint;
+        private TextMeshProUGUI hintText;
         private TextMeshProUGUI title;
         private TextMeshProUGUI subtitle;
         private TextMeshProUGUI status;
@@ -38,18 +52,33 @@ namespace GAUNTLET.UI
         private RectTransform rosterContainer;
         private GridLayoutGroup rosterGrid;
         private TMP_InputField nameField;
+        private GameObject passwordGroup;
+        private TMP_InputField passwordField;
+        private Button mapButton;
         private Button maxPlayersButton;
         private Button teamsButton;
         private Button friendlyFireButton;
         private Button paletteButton;
         private Button switchTeamButton;
         private Button startButton;
+        private Button returnButton;
+        private Button closeButton;
         private Button leaveButton;
 
         private Lobby lobby;
         private bool visible;
         private bool dirty = true;
         private bool connecting;
+        private bool overlayOpen;
+        private int escapeFrame = -1;
+        private LobbyPhase lastPhase;
+        private bool lastInHub;
+
+        /// <summary>The overlay is up in a scene with a character: gameplay input waits.</summary>
+        public static bool BlocksGameplay => instance != null && instance.visible;
+
+        /// <summary>Escape this frame belongs to the overlay (it is open, or Escape just closed it).</summary>
+        public static bool HandlesEscape => instance != null && (instance.overlayOpen || instance.escapeFrame == Time.frameCount);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
@@ -74,6 +103,7 @@ namespace GAUNTLET.UI
             DontDestroyOnLoad(gameObject);
             Build();
             root.SetActive(false);
+            hint.SetActive(false);
         }
 
         private void OnDestroy()
@@ -97,6 +127,28 @@ namespace GAUNTLET.UI
                 dirty = true;
             }
 
+            // A new phase or scene starts with the overlay closed.
+            if (lobby.Phase != lastPhase || lobby.InHub != lastInHub)
+            {
+                lastPhase = lobby.Phase;
+                lastInHub = lobby.InHub;
+                overlayOpen = false;
+            }
+
+            bool canToggle = CanToggle();
+            if (canToggle && !InGameMenu.IsOpen && Input.GetKeyDown(ToggleKey))
+            {
+                overlayOpen = !overlayOpen;
+                dirty = true;
+            }
+            else if (overlayOpen && Input.GetKeyDown(KeyCode.Escape))
+            {
+                overlayOpen = false;
+                escapeFrame = Time.frameCount;
+            }
+            if (!canToggle)
+                overlayOpen = false;
+
             bool show = ShouldShow(out bool nowConnecting);
             if (nowConnecting != connecting)
             {
@@ -111,10 +163,39 @@ namespace GAUNTLET.UI
                 dirty = true;
                 if (show)
                     SingleEventSystemGuard.Ensure();
+                else
+                    ApplyGameplayCursorIfPlaying();
             }
 
-            if (visible && dirty)
+            bool showHint = !visible && lobby.InHub && IsClientStarted();
+            if (hint.activeSelf != showHint)
+                hint.SetActive(showHint);
+
+            if ((visible || showHint) && dirty)
                 Refresh();
+        }
+
+        private void LateUpdate()
+        {
+            // Over a scene with a character the gameplay cursor is locked; the overlay needs it free.
+            if (visible)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+        }
+
+        private bool IsClientStarted()
+        {
+            NetworkManager manager = lobby.Manager;
+            return manager != null && manager.TransportManager != null && manager.TransportManager.Transport != null &&
+                   manager.TransportManager.Transport.GetConnectionState(false) == LocalConnectionState.Started;
+        }
+
+        // In the hub, and during a match, the overlay is the player's to open.
+        private bool CanToggle()
+        {
+            return IsClientStarted() && (lobby.InHub || lobby.Phase == LobbyPhase.InMatch);
         }
 
         private bool ShouldShow(out bool isConnecting)
@@ -124,18 +205,30 @@ namespace GAUNTLET.UI
             if (manager == null || manager.TransportManager == null || manager.TransportManager.Transport == null)
                 return false;
 
-            // A match that is running shows the match, also to the host whose client is still joining it.
-            if (lobby.Phase == LobbyPhase.InMatch)
-                return false;
-
             LocalConnectionState client = manager.TransportManager.Transport.GetConnectionState(false);
             if (client == LocalConnectionState.Starting || (client == LocalConnectionState.Started && lobby.Phase == LobbyPhase.None))
             {
                 isConnecting = true;
                 return true;
             }
+            if (client != LocalConnectionState.Started)
+                return false;
 
-            return client == LocalConnectionState.Started;
+            // While a scene loads, and in a lobby that waits in the menu (no hub), it is the screen.
+            if (lobby.Phase == LobbyPhase.Loading || (lobby.Phase == LobbyPhase.Lobby && !lobby.InHub))
+                return true;
+            return overlayOpen;
+        }
+
+        private static void ApplyGameplayCursorIfPlaying()
+        {
+            if (InGameMenu.IsOpen)
+                return;
+            Scene active = SceneManager.GetActiveScene();
+            if (active.IsValid() && active.name == GameSession.MenuSceneName)
+                return;
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
         }
 
         ///// Contents /////
@@ -144,33 +237,45 @@ namespace GAUNTLET.UI
         {
             dirty = false;
             LobbySettings settings = lobby.Settings;
-            bool inLobby = !connecting && (lobby.Phase == LobbyPhase.Lobby || lobby.Phase == LobbyPhase.Loading);
+            bool lobbyPhase = lobby.Phase == LobbyPhase.Lobby || lobby.Phase == LobbyPhase.Loading;
+            bool inMatch = lobby.Phase == LobbyPhase.InMatch;
             bool hosting = lobby.IsServer;
-            bool editable = hosting && lobby.Phase == LobbyPhase.Lobby;
+            bool owner = lobby.IsLocalOwner;
+            bool editable = owner && lobby.Phase == LobbyPhase.Lobby && (lobby.InHub || !lobby.HubEnabled);
             bool teams = LobbyRules.TeamsEnabled(settings.teamCount);
 
-            body.SetActive(inLobby);
-            startButton.gameObject.SetActive(inLobby && hosting);
-            startButton.interactable = editable;
-            MenuUi.SetButtonText(leaveButton, inLobby ? (hosting ? "Close lobby" : "Leave") : "Cancel");
+            hintText.text = owner
+                ? $"LOBBY  ·  {ToggleKey}: players, rules and Start match"
+                : $"LOBBY  ·  {ToggleKey}: players and rules";
 
-            if (!inLobby)
+            body.SetActive(!connecting);
+            startButton.gameObject.SetActive(!connecting && lobbyPhase && owner);
+            startButton.interactable = editable;
+            returnButton.gameObject.SetActive(!connecting && inMatch && owner && lobby.HubEnabled);
+            closeButton.gameObject.SetActive(!connecting && CanToggle());
+            MenuUi.SetButtonText(closeButton, $"Back to the game ({ToggleKey})");
+            MenuUi.SetButtonText(leaveButton, connecting ? "Cancel" : hosting ? "Close lobby" : "Leave");
+
+            if (connecting)
             {
                 title.text = "Connecting…";
                 Transport transport = lobby.Manager.TransportManager.Transport;
-                subtitle.text = $"{transport.GetClientAddress()}:{transport.GetPort()}";
+                subtitle.text = JoinStatus.Target ?? $"{transport.GetClientAddress()}:{transport.GetPort()}";
                 status.text = string.Empty;
                 return;
             }
 
             title.text = settings.name;
             subtitle.text = $"{settings.map}   ·   {lobby.Players.Count} / {settings.maxPlayers} players   ·   " +
-                            (teams ? $"{settings.teamCount} teams" : "Free-for-all");
+                            (teams ? $"{settings.teamCount} teams" : "Free-for-all") +
+                            (inMatch ? "   ·   match in progress" : string.Empty);
 
+            MenuUi.SetButtonText(mapButton, $"Map: {settings.map}");
             MenuUi.SetButtonText(maxPlayersButton, $"Max players: {settings.maxPlayers}");
             MenuUi.SetButtonText(teamsButton, teams ? $"Teams: {settings.teamCount}" : "Teams: off (free-for-all)");
             MenuUi.SetButtonText(friendlyFireButton, $"Friendly fire: {(settings.friendlyFire ? "on" : "off")}");
             MenuUi.SetButtonText(paletteButton, $"Colours: {PlayerMaterialManager.PaletteName(settings.palette)}");
+            mapButton.interactable = editable && PlayableMaps().Count > 1;
             maxPlayersButton.interactable = editable;
             teamsButton.interactable = editable;
             friendlyFireButton.interactable = editable && teams;
@@ -180,18 +285,27 @@ namespace GAUNTLET.UI
 
             if (!nameField.isFocused)
                 nameField.SetTextWithoutNotify(lobby.TryGetLocalPlayer(out LobbyPlayer me) ? me.name : Lobby.LocalPlayerName);
+            // Only the process that runs the session knows the password; nobody else sees the field.
+            passwordGroup.SetActive(hosting);
 
+            string ownerName = lobby.TryGetOwner(out LobbyPlayer lobbyOwner) ? lobbyOwner.name : null;
             if (lobby.Phase == LobbyPhase.Loading)
-                status.text = "Loading the map…";
-            else if (hosting)
-                status.text = $"Players on your network find this game under Join. By address: port {lobby.Manager.TransportManager.Transport.GetPort()}.";
+                status.text = "Loading…";
+            else if (lobby.Phase == LobbyPhase.Lobby && lobby.HubEnabled && !lobby.InHub)
+                status.text = "Loading the lobby…";
+            else if (inMatch)
+                status.text = owner && lobby.HubEnabled
+                    ? "Match in progress. Return to lobby brings everyone back to the hub."
+                    : "Match in progress.";
+            else if (owner)
+                status.text = "You run this lobby: set the rules, pick the map and start when everyone is here.";
             else
-                status.text = "Waiting for the host to start the match.";
+                status.text = ownerName != null ? $"Waiting for {ownerName} to start the match." : "Waiting for the match to start.";
 
-            RebuildRoster(settings);
+            RebuildRoster(settings, owner);
         }
 
-        private void RebuildRoster(LobbySettings settings)
+        private void RebuildRoster(LobbySettings settings, bool owner)
         {
             MenuUi.DestroyChildren(rosterContainer);
             int count = lobby.Players.Count;
@@ -210,11 +324,13 @@ namespace GAUNTLET.UI
             {
                 LobbyPlayer player = lobby.Players[i];
                 PlayerMaterialManager.TryGetColor(settings.palette, LobbyRules.ColorIndex(player, settings.teamCount), out Color color);
-                CreateRosterRow(player, color, player.clientId == localId, teams, cellHeight);
+                bool isLocal = player.clientId == localId;
+                bool canKick = owner && !isLocal && !player.isHost;
+                CreateRosterRow(player, color, isLocal, teams, canKick, cellHeight);
             }
         }
 
-        private void CreateRosterRow(LobbyPlayer player, Color color, bool isLocal, bool teams, float height)
+        private void CreateRosterRow(LobbyPlayer player, Color color, bool isLocal, bool teams, bool canKick, float height)
         {
             GameObject row = new GameObject($"Player {player.clientId}", typeof(RectTransform), typeof(Image));
             row.transform.SetParent(rosterContainer, false);
@@ -229,26 +345,67 @@ namespace GAUNTLET.UI
             swatchRect.sizeDelta = new Vector2(swatchSize, swatchSize);
             swatch.GetComponent<Image>().color = color;
 
+            float kickWidth = canKick ? 64f : 0f;
+            float teamWidth = teams ? 88f : 0f;
             float fontSize = Mathf.Min(22f, height * 0.6f);
-            string name = player.name + (player.isHost ? "  (host)" : string.Empty) + (isLocal ? "  (you)" : string.Empty);
+            string name = player.name + (player.isOwner ? "  (owner)" : string.Empty) +
+                          (player.isHost ? "  (host)" : string.Empty) + (isLocal ? "  (you)" : string.Empty);
             TextMeshProUGUI nameText = MenuUi.CreateChildText(row.transform, "Name", fontSize, TextAlignmentOptions.MidlineLeft, 0f);
             nameText.rectTransform.offsetMin = new Vector2(swatchSize + 16f, 0f);
-            nameText.rectTransform.offsetMax = new Vector2(teams ? -96f : -8f, 0f);
+            nameText.rectTransform.offsetMax = new Vector2(-8f - teamWidth - kickWidth, 0f);
             nameText.textWrappingMode = TextWrappingModes.NoWrap;
             nameText.text = name;
 
-            if (!teams)
-                return;
+            if (teams)
+            {
+                TextMeshProUGUI teamText = MenuUi.CreateChildText(row.transform, "Team", fontSize, TextAlignmentOptions.MidlineRight, 0f);
+                teamText.rectTransform.anchorMin = new Vector2(1f, 0f);
+                teamText.rectTransform.offsetMin = new Vector2(-4f - teamWidth - kickWidth, 0f);
+                teamText.rectTransform.offsetMax = new Vector2(-8f - kickWidth, 0f);
+                teamText.color = color;
+                teamText.text = LobbyRules.TeamLabel(player.team);
+            }
 
-            TextMeshProUGUI teamText = MenuUi.CreateChildText(row.transform, "Team", fontSize, TextAlignmentOptions.MidlineRight, 0f);
-            teamText.rectTransform.anchorMin = new Vector2(1f, 0f);
-            teamText.rectTransform.offsetMin = new Vector2(-92f, 0f);
-            teamText.rectTransform.offsetMax = new Vector2(-8f, 0f);
-            teamText.color = color;
-            teamText.text = LobbyRules.TeamLabel(player.team);
+            if (canKick)
+            {
+                int clientId = player.clientId;
+                Button kick = MenuUi.CreateButton(row.transform, "Kick", () => lobby.RequestKick(clientId), height);
+                Object.Destroy(kick.GetComponent<LayoutElement>());
+                RectTransform kickRect = (RectTransform)kick.transform;
+                kickRect.anchorMin = new Vector2(1f, 0f);
+                kickRect.anchorMax = new Vector2(1f, 1f);
+                kickRect.pivot = new Vector2(1f, 0.5f);
+                kickRect.offsetMin = new Vector2(-kickWidth, 0f);
+                kickRect.offsetMax = Vector2.zero;
+                kick.GetComponentInChildren<TMP_Text>().fontSizeMax = fontSize;
+            }
         }
 
-        ///// Actions /////
+        ///// Actions: every one a request to the server /////
+
+        /// <summary>Maps in the build's scene list, without the menu and the hub.</summary>
+        private static List<string> PlayableMaps()
+        {
+            var maps = new List<string>();
+            for (int i = 0; i < SceneManager.sceneCountInBuildSettings; i++)
+            {
+                string scene = Path.GetFileNameWithoutExtension(SceneUtility.GetScenePathByBuildIndex(i));
+                if (LobbyRules.IsPlayableMap(scene, null))
+                    maps.Add(scene);
+            }
+            return maps;
+        }
+
+        private void CycleMap()
+        {
+            List<string> maps = PlayableMaps();
+            if (maps.Count == 0)
+                return;
+            LobbySettings settings = lobby.Settings;
+            int index = maps.IndexOf(settings.map);
+            settings.map = maps[(index + 1) % maps.Count];
+            lobby.RequestSettings(settings);
+        }
 
         private void CycleMaxPlayers()
         {
@@ -264,28 +421,28 @@ namespace GAUNTLET.UI
                 }
             }
             settings.maxPlayers = next;
-            lobby.ServerApplySettings(settings);
+            lobby.RequestSettings(settings);
         }
 
         private void CycleTeams()
         {
             LobbySettings settings = lobby.Settings;
             settings.teamCount = settings.teamCount < 2 ? 2 : settings.teamCount >= LobbyRules.MaxTeams ? 0 : settings.teamCount + 1;
-            lobby.ServerApplySettings(settings);
+            lobby.RequestSettings(settings);
         }
 
         private void ToggleFriendlyFire()
         {
             LobbySettings settings = lobby.Settings;
             settings.friendlyFire = !settings.friendlyFire;
-            lobby.ServerApplySettings(settings);
+            lobby.RequestSettings(settings);
         }
 
         private void CyclePalette()
         {
             LobbySettings settings = lobby.Settings;
             settings.palette = (settings.palette + 1) % Mathf.Max(1, PlayerMaterialManager.PaletteCount);
-            lobby.ServerApplySettings(settings);
+            lobby.RequestSettings(settings);
         }
 
         private void SwitchTeam()
@@ -297,12 +454,26 @@ namespace GAUNTLET.UI
 
         private void StartMatch()
         {
-            lobby.ServerStartMatch();
+            lobby.RequestStartMatch();
+        }
+
+        private void ReturnToLobby()
+        {
+            lobby.RequestReturnToLobby();
+            overlayOpen = false;
+        }
+
+        private void CloseOverlay()
+        {
+            overlayOpen = false;
         }
 
         private void Leave()
         {
+            overlayOpen = false;
             GameSession.Leave(lobby.Manager);
+            // From the hub or a map, back to the menu; from the menu this does nothing.
+            GameSession.ReturnToMenu();
         }
 
         private void RenameSelf(string text)
@@ -311,14 +482,32 @@ namespace GAUNTLET.UI
             dirty = true;
         }
 
+        private void SetPassword(string text)
+        {
+            if (lobby.IsServer)
+                lobby.ServerSetPassword(text);
+        }
+
         ///// Construction /////
 
         private void Build()
         {
             // Under the in-game menu, over everything a scene brings.
             MenuUi.CreateCanvas(gameObject, short.MaxValue - 2);
+
+            // The hub's reminder, top centre, with no backdrop and no clicks.
+            hintText = MenuUi.CreateChildText(transform, "Hub hint", 24f, TextAlignmentOptions.Top, 0f);
+            hint = hintText.gameObject;
+            RectTransform hintRect = hintText.rectTransform;
+            hintRect.anchorMin = new Vector2(0.5f, 1f);
+            hintRect.anchorMax = new Vector2(0.5f, 1f);
+            hintRect.pivot = new Vector2(0.5f, 1f);
+            hintRect.anchoredPosition = new Vector2(0f, -18f);
+            hintRect.sizeDelta = new Vector2(900f, 36f);
+            hintText.color = new Color(1f, 1f, 1f, 0.85f);
+
             root = MenuUi.CreateOverlay(transform, "Root");
-            RectTransform panel = MenuUi.CreatePanel(root.transform, new Vector2(PanelWidth, 800f));
+            RectTransform panel = MenuUi.CreatePanel(root.transform, new Vector2(PanelWidth, 920f));
 
             title = MenuUi.CreateLabel(panel, "Lobby", 44f, 56f);
             subtitle = MenuUi.CreateLabel(panel, string.Empty, 22f, 30f);
@@ -343,24 +532,35 @@ namespace GAUNTLET.UI
             rosterGrid.constraintCount = RosterColumns;
             rosterGrid.childAlignment = TextAnchor.UpperLeft;
 
-            RectTransform side = MenuUi.CreateColumn(bodyRow, "Rules", SideColumnWidth);
+            RectTransform side = MenuUi.CreateColumn(bodyRow, "Rules", SideColumnWidth, 8f);
             MenuUi.CreateLabel(side, "Your name", 20f, 26f, TextAlignmentOptions.MidlineLeft).color = MenuUi.MutedTextColor;
             nameField = MenuUi.CreateInputField(side, "Name");
             nameField.characterLimit = LobbyRules.MaxNameLength;
             nameField.onEndEdit.AddListener(RenameSelf);
-            switchTeamButton = MenuUi.CreateButton(side, "Switch team", SwitchTeam);
+            switchTeamButton = MenuUi.CreateButton(side, "Switch team", SwitchTeam, 50f);
 
-            MenuUi.CreateLabel(side, "Rules", 20f, 34f, TextAlignmentOptions.BottomLeft).color = MenuUi.MutedTextColor;
-            maxPlayersButton = MenuUi.CreateButton(side, "Max players", CycleMaxPlayers);
-            teamsButton = MenuUi.CreateButton(side, "Teams", CycleTeams);
-            friendlyFireButton = MenuUi.CreateButton(side, "Friendly fire", ToggleFriendlyFire);
-            paletteButton = MenuUi.CreateButton(side, "Colours", CyclePalette);
+            RectTransform password = MenuUi.CreateColumn(side, "Password", 0f, 6f);
+            MenuUi.SetHeight(password.gameObject, 80f);
+            passwordGroup = password.gameObject;
+            MenuUi.CreateLabel(password, "Join password (empty: anyone can join)", 18f, 24f, TextAlignmentOptions.MidlineLeft).color = MenuUi.MutedTextColor;
+            passwordField = MenuUi.CreateInputField(password, "No password", 50f);
+            passwordField.contentType = TMP_InputField.ContentType.Password;
+            passwordField.onEndEdit.AddListener(SetPassword);
+
+            MenuUi.CreateLabel(side, "Rules (the lobby owner sets them)", 20f, 30f, TextAlignmentOptions.BottomLeft).color = MenuUi.MutedTextColor;
+            mapButton = MenuUi.CreateButton(side, "Map", CycleMap, 50f);
+            maxPlayersButton = MenuUi.CreateButton(side, "Max players", CycleMaxPlayers, 50f);
+            teamsButton = MenuUi.CreateButton(side, "Teams", CycleTeams, 50f);
+            friendlyFireButton = MenuUi.CreateButton(side, "Friendly fire", ToggleFriendlyFire, 50f);
+            paletteButton = MenuUi.CreateButton(side, "Colours", CyclePalette, 50f);
 
             status = MenuUi.CreateLabel(panel, string.Empty, 20f, 28f);
             status.color = MenuUi.MutedTextColor;
 
             RectTransform buttons = MenuUi.CreateRow(panel, "Buttons", 58f, 16f);
             startButton = MenuUi.CreateButton(buttons, "Start match", StartMatch, 58f);
+            returnButton = MenuUi.CreateButton(buttons, "Return to lobby", ReturnToLobby, 58f);
+            closeButton = MenuUi.CreateButton(buttons, "Back to the game", CloseOverlay, 58f);
             leaveButton = MenuUi.CreateButton(buttons, "Leave", Leave, 58f);
         }
     }

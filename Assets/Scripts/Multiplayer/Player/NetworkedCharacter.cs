@@ -254,6 +254,11 @@ namespace Fragsurf.Movement {
             if (input.frame < 0 && DebugHasLocalAuthority)
                 input.frame = tick;
 
+            // The same bounds the server applies to a remote owner's input (RunInputs), so both
+            // sides simulate the same frame. Valid input comes out unchanged.
+            if (DebugHasLocalAuthority)
+                InputSanitizer.Sanitize(ref input, ObjectId);
+
             if (!DebugHasLocalAuthority && TryGetLookAngles(out float yaw, out float pitch)) {
                 input.lookYaw100 = (short)Mathf.RoundToInt(NormalizeSignedAngle(yaw) * 100f);
                 input.lookPitch100 = (short)Mathf.RoundToInt(NormalizeSignedAngle(pitch) * 100f);
@@ -270,6 +275,15 @@ namespace Fragsurf.Movement {
                                Channel channel = Channel.Unreliable) {
             if (_predictionReconcileService == null)
                 return;
+
+            // A remote client's input, arriving at the server: bring it into range before it is
+            // simulated, and count what had to be corrected against the sender. The owner ran the
+            // same check before predicting, so valid input is untouched on both sides.
+            if (IsServerInitialized && !IsOwner && data.HasInput && state.ContainsCreated()) {
+                InputCorrection corrections = InputSanitizer.Sanitize(ref data.Input, ObjectId);
+                if (corrections != InputCorrection.None)
+                    ServerInputGuard.Report(Owner, corrections, ObjectId);
+            }
 
             float deltaTime = (TimeManager != null) ? (float)TimeManager.TickDelta : Time.fixedDeltaTime;
             _predictionReconcileService.RunReplicate(data,

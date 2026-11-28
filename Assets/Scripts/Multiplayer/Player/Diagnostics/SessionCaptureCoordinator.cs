@@ -254,6 +254,11 @@ namespace Fragsurf.Movement {
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Create() {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // A dedicated server only gets the capture tool's sockets and threads with -diagnostics.
+            if (!DiagnosticsPolicy.Allowed) {
+                Debug.Log("[Capture] Off on this dedicated server (start it with -diagnostics to allow paired captures).");
+                return;
+            }
             if (FindFirstObjectByType<SessionCaptureCoordinator>() == null) {
                 var go = new GameObject("SessionCaptureCoordinator");
                 DontDestroyOnLoad(go); go.AddComponent<SessionCaptureCoordinator>();
@@ -345,6 +350,7 @@ namespace Fragsurf.Movement {
             Debug.Log(text.ToString());
         }
         private void Pair(bool asHost) {
+            if (!DiagnosticsPolicy.Allowed) { status = "Diagnostics are off in this process."; return; }
             if (!GameplayReady) { status = "Start/join gameplay before pairing."; return; }
             if (code.Length < 6 || code.Length > 32) { status = "Enter a pairing code of 6–32 characters on both PCs."; return; }
             channel?.Dispose();
@@ -362,7 +368,7 @@ namespace Fragsurf.Movement {
                 process = process, compatibility = type == "hello" ? compatibility : null, tick = tick, id = id, note = message });
         }
         private void Prepare() {
-            if (!paired || stage != Stage.Paired) return;
+            if (!paired || stage != Stage.Paired || !DiagnosticsPolicy.Allowed) return;
             manifest = MakeManifest();
             if (Compatibility(manifest) != compatibility) { Fail("Configuration changed after pairing; pair again"); return; }
             string path = Path.Combine(Application.persistentDataPath, "NetcodeCaptures", session, process);

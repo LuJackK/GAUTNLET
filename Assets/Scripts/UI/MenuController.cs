@@ -24,6 +24,7 @@ public class MenuController : MonoBehaviour
     [SerializeField] private GameObject menuCanvas;
     [SerializeField] private MapSelectScreen mapSelectScreen;
     private NetworkManager networkManager;
+    private MainMenuExtras extras;
 
     private void Start()
     {
@@ -35,6 +36,7 @@ public class MenuController : MonoBehaviour
             networkManager.ClientManager.OnClientConnectionState += OnClientConnectionState;
             networkManager.ServerManager.OnServerConnectionState += OnServerConnectionState;
         }
+        GameSession.JoinFailed += OnJoinFailed;
 
         ResolveMapSelectScreen();
         if (mapSelectScreen != null)
@@ -43,6 +45,27 @@ public class MenuController : MonoBehaviour
             mapSelectScreen.MapSelected.AddListener(OnMapSelectedForHosting);
             mapSelectScreen.Hide();
         }
+
+        // Join test server, the join password, why the last join ended, and the build id.
+        extras = MainMenuExtras.Create(transform, networkManager, OnJoinTestServerClicked,
+            () => (mapSelectScreen != null && mapSelectScreen.IsOpen) || ServerBrowserScreen.IsOpen);
+        extras.SetVisible(menuCanvas == null || menuCanvas.activeSelf);
+
+        // -jointestserver: press the button at start, once per run (a desktop shortcut for testers).
+        if (!autoJoinDone && System.Array.Exists(System.Environment.GetCommandLineArgs(),
+                a => string.Equals(a, "-jointestserver", System.StringComparison.OrdinalIgnoreCase)))
+        {
+            autoJoinDone = true;
+            OnJoinTestServerClicked();
+        }
+    }
+
+    private static bool autoJoinDone;
+
+    // A host name that could not be found, or a client that could not start.
+    private void OnJoinFailed(string reason)
+    {
+        ShowMenu();
     }
 
     // A join that fails or times out, a lobby that is left or closed by its host: all end here.
@@ -63,11 +86,13 @@ public class MenuController : MonoBehaviour
     private void ShowMenu()
     {
         if (menuCanvas != null) menuCanvas.SetActive(true);
+        if (extras != null) extras.SetVisible(true);
     }
 
     private void HideMenu()
     {
         if (menuCanvas != null) menuCanvas.SetActive(false);
+        if (extras != null) extras.SetVisible(false);
     }
 
     private void OnDestroy()
@@ -77,6 +102,7 @@ public class MenuController : MonoBehaviour
             networkManager.ClientManager.OnClientConnectionState -= OnClientConnectionState;
             networkManager.ServerManager.OnServerConnectionState -= OnServerConnectionState;
         }
+        GameSession.JoinFailed -= OnJoinFailed;
 
         if (mapSelectScreen != null)
         {
@@ -120,10 +146,38 @@ public class MenuController : MonoBehaviour
 
     private void Join(string address, ushort? port)
     {
-        if (networkManager == null || networkManager.ClientManager.Started) return;
+        if (networkManager == null || networkManager.ClientManager.Started || GameSession.Resolving) return;
 
-        GameSession.Join(networkManager, address, port);
-        HideMenu();
+        // The menu's join password goes with every join; a server without one ignores it.
+        GameSession.Join(networkManager, address, port, MainMenuExtras.SavedPassword);
+        // A host name is looked up first; the menu stays up until the connection starts.
+        if (!GameSession.Resolving)
+            HideMenu();
+        else
+            StartCoroutine(HideWhenConnecting());
+    }
+
+    private System.Collections.IEnumerator HideWhenConnecting()
+    {
+        while (GameSession.Resolving)
+            yield return null;
+        if (networkManager != null && networkManager.ClientManager.Started)
+            HideMenu();
+    }
+
+    /// <summary>Joins the address set on the NetworkManager prefab, or given on the command line.</summary>
+    public void OnJoinTestServerClicked()
+    {
+        if (networkManager == null) return;
+        string configured = TestServerConfig.Resolve(networkManager);
+        if (string.IsNullOrEmpty(configured))
+        {
+            extras.ShowMessage("No test server is set. Put its host:port on the TestServerConfig of the NetworkManager prefab, or start the game with -testserver host:port.");
+            return;
+        }
+
+        GameSession.ParseAddress(configured, out string address, out ushort? port);
+        Join(address, port);
     }
 
     public void OnHostClicked()

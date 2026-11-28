@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 // One cell is 0.8128 m (32 Deadlock units): the mantle types are 1, 2, 3 and 4 cells high.
 // Pieces are ProBuilder meshes at real size (scale 1) with the pivot on their lowest corner,
 // so they snap to the grid and stay editable with the ProBuilder tools.
-public static class BlockoutKit {
+public static partial class BlockoutKit {
     public const float Cell = 0.8128f;
     private const string Folder = "Assets/Art/Blockout";
     private const string GymScene = GAUNTLET.DevScenes.BlockoutGym;

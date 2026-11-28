@@ -8,9 +8,13 @@ namespace GAUNTLET.Networking
     {
         /// <summary>No session.</summary>
         None = 0,
-        /// <summary>Players are gathered in the menu; nobody has a character yet.</summary>
+        /// <summary>
+        /// Players are gathering. With a lobby hub (a player host, or a dedicated server with
+        /// -lobby) they are in the hub scene and have characters there; without one they wait in
+        /// the menu and have none. <see cref="Lobby.CharactersMaySpawn"/> says which.
+        /// </summary>
         Lobby = 1,
-        /// <summary>The map is loading on the server.</summary>
+        /// <summary>A scene (the map, or the hub) is loading on the server.</summary>
         Loading = 2,
         /// <summary>The map is up. Whoever is connected, or connects later, gets a character.</summary>
         InMatch = 3,
@@ -28,6 +32,21 @@ namespace GAUNTLET.Networking
         public const int MaxTeams = 4;
         public const int NoTeam = -1;
         public const int MaxNameLength = 24;
+
+        /// <summary>
+        /// The lobby hub: the scene players wait and play in before a match. In the build's
+        /// scene list, but not a map anyone can pick. Built by GAUNTLET &gt; Blockout &gt; Rebuild
+        /// Lobby Hub (BlockoutKit.BuildLobbyHub).
+        /// </summary>
+        public const string HubSceneName = "LobbyHub";
+        public const string MenuSceneName = "MenuScreen";
+
+        /// <summary>A scene a match can be played on: in the build, and neither the menu nor the hub.</summary>
+        public static bool IsPlayableMap(string scene, Func<string, bool> inBuild)
+        {
+            return !string.IsNullOrEmpty(scene) && scene != HubSceneName && scene != MenuSceneName &&
+                   (inBuild == null || inBuild(scene));
+        }
 
         /// <summary>The player counts the host's lobby screen steps through.</summary>
         public static readonly int[] MaxPlayerChoices = { 2, 4, 6, 8, 12, 16, 24, 32 };
@@ -111,6 +130,13 @@ namespace GAUNTLET.Networking
         public int slot;
         /// <summary>The player whose process is also the server.</summary>
         public bool isHost;
+        /// <summary>
+        /// The one player who may change the rules, start the match, return to the lobby and
+        /// kick (<see cref="LobbyRoster.UpdateOwner"/>).
+        /// </summary>
+        public bool isOwner;
+        /// <summary>Order of arrival, counting up from 0 for the session. Ownership passes along it.</summary>
+        public int joinOrder;
     }
 
     /// <summary>Server to everyone: the whole lobby, sent whenever any of it changes.</summary>
@@ -119,6 +145,10 @@ namespace GAUNTLET.Networking
         public LobbySettings settings;
         public LobbyPhase phase;
         public LobbyPlayer[] players;
+        /// <summary>The lobby phase is being played in the hub scene right now.</summary>
+        public bool inHub;
+        /// <summary>This session has a hub: Return to lobby is possible.</summary>
+        public bool hubEnabled;
     }
 
     public enum LobbyRequestKind : byte
@@ -127,13 +157,37 @@ namespace GAUNTLET.Networking
         SetName = 0,
         /// <summary>value is the team asked for.</summary>
         SetTeam = 1,
+        /// <summary>Owner only, lobby phase only: settings are the new rules.</summary>
+        SetSettings = 2,
+        /// <summary>Owner only: load the map and start the match.</summary>
+        StartMatch = 3,
+        /// <summary>Owner only, during a match: everyone back to the hub.</summary>
+        ReturnToLobby = 4,
+        /// <summary>Owner only: value is the client id to remove.</summary>
+        Kick = 5,
     }
 
-    /// <summary>A client asking the server to change something about itself.</summary>
+    public static class LobbyRequests
+    {
+        /// <summary>Requests only the lobby owner may make. The server checks the sender.</summary>
+        public static bool OwnerOnly(LobbyRequestKind kind)
+        {
+            return kind == LobbyRequestKind.SetSettings || kind == LobbyRequestKind.StartMatch ||
+                   kind == LobbyRequestKind.ReturnToLobby || kind == LobbyRequestKind.Kick;
+        }
+    }
+
+    /// <summary>
+    /// A client asking the server to change something: about itself (name, team), or, from the
+    /// lobby owner, about the session. The host's own lobby screen sends these too, so there is
+    /// one path for every change.
+    /// </summary>
     public struct LobbyRequestBroadcast : IBroadcast
     {
         public LobbyRequestKind kind;
         public int value;
         public string text;
+        /// <summary>For <see cref="LobbyRequestKind.SetSettings"/>.</summary>
+        public LobbySettings settings;
     }
 }

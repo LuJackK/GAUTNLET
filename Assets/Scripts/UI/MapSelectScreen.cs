@@ -78,6 +78,8 @@ public class MapSelectScreen : MonoBehaviour
             screenRoot.SetActive(true);
     }
 
+    public bool IsOpen => screenRoot != null && screenRoot.activeInHierarchy;
+
     public void Hide()
     {
         if (screenRoot != null)

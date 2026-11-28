@@ -1,0 +1,55 @@
+# One GAUNTLET dedicated server per UDP port: gauntlet@7770, gauntlet@7771, ...
+# Installed to /etc/systemd/system/ by setup.sh. The instance name is the port.
+# Per-instance settings (map, player limit, password, extra arguments) are in
+# /etc/gauntlet/<port>.env; see example.env and example-lobby.env.
+
+[Unit]
+Description=GAUNTLET dedicated server on UDP port %i
+After=network-online.target
+Wants=network-online.target
+# Give up restarting a server that crashes 10 times in 5 minutes (systemctl reset-failed to retry).
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=gauntlet
+Group=gauntlet
+WorkingDirectory=/var/lib/gauntlet
+# Defaults; the env file overrides them.
+Environment=GAUNTLET_MAP=Map1
+Environment=GAUNTLET_MAXPLAYERS=8
+Environment=GAUNTLET_NAME=GAUNTLET
+Environment=GAUNTLET_EXTRA_ARGS=
+# GAUNTLET_PASSWORD, when set, is read by the server from the environment, so it never
+# appears on the command line (where any user of the machine could see it in ps).
+EnvironmentFile=/etc/gauntlet/%i.env
+# A Unity Dedicated Server build is a server without -server. "-logFile -" writes the
+# log to standard output, which goes to the journal.
+ExecStart=/opt/gauntlet/current/GAUTNLET-Server.x86_64 -batchmode -nographics -logFile - \
+    -port %i -map ${GAUNTLET_MAP} -maxplayers ${GAUNTLET_MAXPLAYERS} -name ${GAUNTLET_NAME} $GAUNTLET_EXTRA_ARGS
+Restart=on-failure
+RestartSec=3
+# Give the server a moment to drop its clients cleanly on stop.
+TimeoutStopSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gauntlet-%i
+
+# Hardening: the server needs nothing but its own build, its working directory and the network.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/gauntlet
+# Unity writes its cache and the player's persistent data under HOME.
+Environment=HOME=/var/lib/gauntlet
+
+[Install]
+WantedBy=multi-user.target

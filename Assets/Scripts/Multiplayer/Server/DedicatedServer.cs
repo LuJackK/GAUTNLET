@@ -4,6 +4,7 @@ using FishNet.Connection;
 using FishNet.Managing;
 using FishNet.Managing.Scened;
 using FishNet.Transporting;
+using Fragsurf.Movement;
 using UnityEngine;
 using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
 
@@ -18,7 +19,9 @@ namespace GAUNTLET.Networking
     /// -batchmode -nographics) or in a Unity Dedicated Server build, where no flag is needed.
     /// Arguments: -port &lt;n&gt;, -map &lt;scene name&gt;, -maxplayers &lt;n&gt;, -name &lt;text&gt;,
     /// -teams &lt;n&gt;, -friendlyfire, -palette &lt;n&gt;, -nodiscovery (DedicatedServerOptions).
-    /// There is no lobby phase: the match runs from the start and clients drop in.
+    /// By default there is no lobby phase: the match runs from the start and clients drop in.
+    /// With -lobby the server starts in the lobby hub instead, and the first player to join owns
+    /// the lobby and starts the match (<see cref="Lobby"/>).
     /// </summary>
     public sealed class DedicatedServer : MonoBehaviour
     {
@@ -53,7 +56,8 @@ namespace GAUNTLET.Networking
             if (Application.isEditor)
                 return;
 
-            DedicatedServerOptions options = DedicatedServerOptions.Parse(Environment.GetCommandLineArgs(), IsServerBuild);
+            DedicatedServerOptions options = DedicatedServerOptions.Parse(Environment.GetCommandLineArgs(), IsServerBuild,
+                Environment.GetEnvironmentVariable(DedicatedServerOptions.PasswordEnvironmentVariable));
             if (options.Enabled)
                 Launch(options, ownsProcess: true);
         }
@@ -102,11 +106,21 @@ namespace GAUNTLET.Networking
             // The session's rules, the player limit among them, and whether it answers LAN
             // searches. After the stop above, which clears them.
             Lobby lobby = Lobby.Instance;
-            lobby.ServerConfigure(_options.ToLobbySettings(), _options.Advertise);
+            // Lobby mode: the hub, with an owner among the players. Otherwise nobody owns the
+            // session; its rules are the command line's.
+            lobby.ServerConfigure(_options.ToLobbySettings(), _options.Advertise,
+                                  lobbyInHub: _options.LobbyMode, owners: _options.LobbyMode);
+            // The login check: the join password, and editor clients only with -allowmismatch.
+            lobby.ServerSetAccess(_options.Password, rejectEditorClients: !_options.AllowMismatch);
 
             if (!Application.CanStreamedLevelBeLoaded(_options.Map))
             {
                 Fail($"map '{_options.Map}' is not in this build.");
+                yield break;
+            }
+            if (_options.LobbyMode && !Lobby.HubAvailable)
+            {
+                Fail($"-lobby needs the hub scene '{LobbyRules.HubSceneName}', which is not in this build.");
                 yield break;
             }
 
@@ -132,6 +146,21 @@ namespace GAUNTLET.Networking
             }
 
             _manager.ServerManager.OnRemoteConnectionState += OnRemoteConnectionState;
+
+            if (_options.LobbyMode)
+            {
+                // The lobby loads the hub itself when the server starts; wait for it.
+                deadline = Time.realtimeSinceStartup + MapLoadTimeoutSeconds;
+                while (!(lobby.Phase == LobbyPhase.Lobby && lobby.InHub) && Time.realtimeSinceStartup <= deadline)
+                    yield return null;
+                if (!lobby.InHub)
+                {
+                    Fail($"the lobby hub '{LobbyRules.HubSceneName}' did not load.");
+                    yield break;
+                }
+                FinishStart(lobby, transport);
+                yield break;
+            }
 
             bool loadFinished = false;
             Action<SceneLoadEndEventArgs> onLoadEnd = args =>
@@ -162,7 +191,11 @@ namespace GAUNTLET.Networking
 
             // No lobby phase: whoever connects is spawned into the match.
             lobby.ServerBeginMatch(UnitySceneManager.GetSceneByName(_options.Map));
+            FinishStart(lobby, transport);
+        }
 
+        private void FinishStart(Lobby lobby, Transport transport)
+        {
             if (_ownsProcess)
             {
                 // Nothing is rendered, so nothing else paces the loop. Without a cap the
@@ -173,11 +206,24 @@ namespace GAUNTLET.Networking
             }
 
             Ready = true;
+            LogReady(lobby, transport);
+        }
+
+        private void LogReady(Lobby lobby, Transport transport)
+        {
             LobbySettings rules = lobby.Settings;
-            Debug.Log($"[DedicatedServer] Ready. name='{rules.name}', port={transport.GetPort()} (UDP), map={_options.Map}, " +
-                      $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={transport.GetMaximumClients()}, " +
+            bool diagnostics = DiagnosticsPolicy.CompiledIn && DiagnosticsPolicy.Allowed;
+            // Build, port, password and diagnostics first: what the deploy check and a bug report
+            // need. Never the password itself.
+            Debug.Log($"[DedicatedServer] Starting: build={BuildIdentity.Id}, protocol={NetProtocol.Version}, port={transport.GetPort()} (UDP), " +
+                      $"password={(lobby.ServerHasPassword ? "set" : "none")}, diagnostics={(diagnostics ? "on" : "off")}, " +
+                      $"editorClients={(_options.AllowMismatch ? "allowed" : "refused")}.");
+            string mode = _options.LobbyMode ? $"lobby (hub {LobbyRules.HubSceneName}, owner starts the match)" : "match";
+            Debug.Log($"[DedicatedServer] Ready. name='{rules.name}', build={BuildIdentity.Id}, port={transport.GetPort()} (UDP), mode={mode}, map={_options.Map}, " +
+                      $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={rules.maxPlayers}, " +
                       $"teams={(LobbyRules.TeamsEnabled(rules.teamCount) ? rules.teamCount.ToString() : "free-for-all")}, " +
                       $"friendlyFire={rules.friendlyFire}, palette={rules.palette}, " +
+                      $"password={(lobby.ServerHasPassword ? "set" : "none")}, diagnostics={(diagnostics ? "on" : "off")}, " +
                       $"lanDiscovery={(_options.Advertise ? $"UDP {LanDiscovery.Port}" : "off")}.");
         }
 

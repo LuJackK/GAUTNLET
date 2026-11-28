@@ -11,8 +11,9 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
 namespace Fragsurf.ReplayHarness {
-    // The lobby: who is in a session, on which slot and team, in which colour; that nobody has a
-    // character until the match starts; and that a server can be found on the local network.
+    // The lobby: who is in a session, on which slot and team, in which colour; who owns it and
+    // that only they can change it; the hub, the match and the way back; and that a server can be
+    // found on the local network.
     public class LobbyTests {
         private const string Map = "Map1";
 
@@ -191,16 +192,92 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(0, _browser.Servers.Count);
         }
 
-        ///// The lobby phase /////
+
+        ///// Ownership /////
+
+        [Test]
+        public void Roster_OwnerIsTheFirstToJoinAndPassesOnByJoinOrder() {
+            var roster = new LobbyRoster();
+            Assert.IsFalse(roster.UpdateOwner(true), "an empty lobby has no owner to change");
+            Assert.AreEqual(-1, roster.OwnerId);
+
+            roster.Add(10, "A", false, 0);
+            roster.Add(11, "B", false, 0);
+            roster.Add(12, "C", false, 0);
+            Assert.IsTrue(roster.UpdateOwner(true));
+            Assert.AreEqual(10, roster.OwnerId, "on a dedicated server the first to join owns the lobby");
+            Assert.IsTrue(roster.IsOwner(10));
+            Assert.IsFalse(roster.IsOwner(11));
+            Assert.AreEqual(1, roster.Players.Count(p => p.isOwner), "one owner");
+
+            // B leaves and D takes B's slot; D still joined after C.
+            roster.Remove(11);
+            roster.Add(13, "D", false, 0);
+            Assert.AreEqual(1, roster.Players.First(p => p.clientId == 13).slot, "D gets the freed slot");
+            roster.UpdateOwner(true);
+            Assert.AreEqual(10, roster.OwnerId, "a newcomer does not take over");
+
+            roster.Remove(10);
+            Assert.IsTrue(roster.UpdateOwner(true));
+            Assert.AreEqual(12, roster.OwnerId, "the next by join order, not by slot");
+
+            roster.Add(10, "A again", false, 0);
+            roster.UpdateOwner(true);
+            Assert.AreEqual(12, roster.OwnerId, "someone who comes back joins at the end of the line");
+
+            roster.Remove(12);
+            roster.UpdateOwner(true);
+            Assert.AreEqual(13, roster.OwnerId);
+            roster.Remove(13);
+            roster.Remove(10);
+            roster.UpdateOwner(true);
+            Assert.AreEqual(-1, roster.OwnerId, "nobody owns an empty lobby");
+        }
+
+        [Test]
+        public void Roster_APlayerHostOwnsTheirLobby() {
+            var roster = new LobbyRoster();
+            roster.Add(5, "Remote", false, 0);
+            roster.Add(6, "Host", true, 0);
+            roster.UpdateOwner(true);
+            Assert.AreEqual(6, roster.OwnerId, "the host owns their lobby whoever came first");
+
+            roster.SetHost(6, false);
+            roster.UpdateOwner(true);
+            Assert.AreEqual(5, roster.OwnerId);
+
+            Assert.IsTrue(roster.UpdateOwner(false));
+            Assert.AreEqual(-1, roster.OwnerId, "a dedicated server outside lobby mode has no owner");
+        }
+
+        [Test]
+        public void Requests_SessionChangesAreTheOwnersAlone() {
+            Assert.IsFalse(LobbyRequests.OwnerOnly(LobbyRequestKind.SetName));
+            Assert.IsFalse(LobbyRequests.OwnerOnly(LobbyRequestKind.SetTeam));
+            Assert.IsTrue(LobbyRequests.OwnerOnly(LobbyRequestKind.SetSettings));
+            Assert.IsTrue(LobbyRequests.OwnerOnly(LobbyRequestKind.StartMatch));
+            Assert.IsTrue(LobbyRequests.OwnerOnly(LobbyRequestKind.ReturnToLobby));
+            Assert.IsTrue(LobbyRequests.OwnerOnly(LobbyRequestKind.Kick));
+
+            Assert.IsTrue(LobbyRules.IsPlayableMap("Map1", null));
+            Assert.IsFalse(LobbyRules.IsPlayableMap(LobbyRules.HubSceneName, null), "the hub is not a map");
+            Assert.IsFalse(LobbyRules.IsPlayableMap(LobbyRules.MenuSceneName, null));
+            Assert.IsFalse(LobbyRules.IsPlayableMap("", null));
+            Assert.IsFalse(LobbyRules.IsPlayableMap("NotInTheBuild", Application.CanStreamedLevelBeLoaded));
+            Assert.IsTrue(Application.CanStreamedLevelBeLoaded(LobbyRules.HubSceneName), "the hub is in the build's scene list");
+        }
+
+        ///// The lobby phase in the hub /////
 
         [UnityTest]
-        public IEnumerator HostedLobby_SpawnsNobodyUntilTheMatchStarts() {
-            // Starting the match replaces every loaded scene with the map. The test runner's own
-            // objects live in the scene the run started in, so move them out of its way.
+        public IEnumerator HostedLobby_PlaysInTheHubThenTheMatchThenTheHubAgain() {
+            // Each scene change replaces every loaded scene. The test runner's own objects live
+            // in the scene the run started in, so move them out of its way.
             foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
                 Object.DontDestroyOnLoad(root);
             if (Object.FindFirstObjectByType<PlayerSpawnService>() == null)
                 _spawnService = new GameObject("PlayerSpawnService", typeof(PlayerSpawnService));
+            GameSession.ReturnToMenuWhenSessionEnds = false;
 
             NetworkManager manager = GameSession.EnsureNetworkManager();
             Assert.NotNull(manager);
@@ -212,24 +289,28 @@ namespace Fragsurf.ReplayHarness {
             GameSession.HostLobby(manager, settings, advertise: false);
 
             Lobby lobby = Lobby.Instance;
-            for (int frame = 0; frame < 600 && lobby.Players.Count == 0; frame++)
+            LobbyPlayer host = default;
+            for (int frame = 0; frame < 1200 && !(lobby.InHub && lobby.TryGetLocalPlayer(out host)); frame++)
                 yield return null;
             Assert.AreEqual(LobbyPhase.Lobby, lobby.Phase);
+            Assert.IsTrue(lobby.InHub, "a hosted lobby is played in the hub");
+            Assert.IsTrue(lobby.HubEnabled);
+            Assert.IsTrue(SceneManager.GetSceneByName(LobbyRules.HubSceneName).isLoaded);
             Assert.AreEqual(1, lobby.Players.Count, "the host is in their own lobby");
-            Assert.AreEqual(8, manager.TransportManager.Transport.GetMaximumClients(), "the player limit is set on the transport");
-
-            // The host's client learns its connection id once it is authenticated, after the
-            // server has already added it to the roster.
-            LobbyPlayer host = default;
-            for (int frame = 0; frame < 600 && !lobby.TryGetLocalPlayer(out host); frame++)
-                yield return null;
+            Assert.AreEqual(8 + Lobby.SpareConnections, manager.TransportManager.Transport.GetMaximumClients(),
+                "the player limit is set on the transport, with room for the login check to tell a joiner the game is full");
             Assert.IsTrue(lobby.TryGetLocalPlayer(out host),
                 $"the host's client knows which roster entry is its own (local id {lobby.LocalClientId}, roster " +
                 string.Join(",", lobby.Players.Select(p => p.clientId)) + ")");
             Assert.IsTrue(host.isHost);
+            Assert.IsTrue(host.isOwner, "the host owns their lobby");
+            Assert.IsTrue(lobby.IsLocalOwner);
             Assert.AreEqual(0, host.slot);
             Assert.AreEqual(0, host.team, "the first player of a team game is put on the first team");
-            Assert.IsEmpty(Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None), "nobody has a character in the lobby");
+
+            NetworkedCharacter owned = null;
+            yield return WaitForOwnedCharacterIn(LobbyRules.HubSceneName, c => owned = c);
+            Assert.NotNull(owned, "the host has a character in the hub");
 
             lobby.RequestTeam(1);
             for (int frame = 0; frame < 120 && host.team != 1; frame++) {
@@ -238,20 +319,65 @@ namespace Fragsurf.ReplayHarness {
             }
             Assert.AreEqual(1, host.team, "a player can change team in the lobby");
 
-            Assert.IsTrue(lobby.ServerStartMatch());
-            NetworkedCharacter owned = null;
-            for (int frame = 0; frame < 3600 && owned == null; frame++) {
+            // Someone who is not the owner cannot change the session, even by sending the request.
+            LobbyPlayer stranger = lobby.Roster.Add(900, "Stranger", false, lobby.Settings.teamCount);
+            Assert.IsFalse(stranger.isOwner);
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored StartMatch from client 900"));
+            Assert.IsFalse(lobby.ServerHandleRequest(900, new LobbyRequestBroadcast { kind = LobbyRequestKind.StartMatch }));
+            LobbySettings forged = lobby.Settings;
+            forged.friendlyFire = true;
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored SetSettings from client 900"));
+            Assert.IsFalse(lobby.ServerHandleRequest(900, new LobbyRequestBroadcast { kind = LobbyRequestKind.SetSettings, settings = forged }));
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored Kick from client 900"));
+            Assert.IsFalse(lobby.ServerHandleRequest(900, new LobbyRequestBroadcast { kind = LobbyRequestKind.Kick, value = host.clientId }));
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored ReturnToLobby from client 900"));
+            Assert.IsFalse(lobby.ServerHandleRequest(900, new LobbyRequestBroadcast { kind = LobbyRequestKind.ReturnToLobby }));
+            Assert.AreEqual(LobbyPhase.Lobby, lobby.Phase);
+            Assert.IsFalse(lobby.Settings.friendlyFire, "the stranger's rules were not applied");
+            Assert.IsTrue(lobby.Roster.Remove(900));
+
+            // The owner changes the rules through the same request path.
+            LobbySettings rules = lobby.Settings;
+            rules.friendlyFire = true;
+            rules.map = LobbyRules.HubSceneName;   // not a map; the server keeps the current one
+            lobby.RequestSettings(rules);
+            for (int frame = 0; frame < 120 && !lobby.Settings.friendlyFire; frame++)
                 yield return null;
-                owned = Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None).FirstOrDefault(c => c.IsOwner);
-            }
-            Assert.NotNull(owned, "no owned player after the match started");
+            Assert.IsTrue(lobby.Settings.friendlyFire, "the owner's rule change was applied");
+            Assert.AreEqual(Map, lobby.Settings.map, "the hub cannot be chosen as the map");
+
+            lobby.RequestStartMatch();
+            owned = null;
+            yield return WaitForOwnedCharacterIn(Map, c => owned = c);
+            Assert.NotNull(owned, "no owned player in the map after the match started");
             Assert.AreEqual(LobbyPhase.InMatch, lobby.Phase);
-            Assert.IsTrue(SceneManager.GetSceneByName(Map).isLoaded);
-            Assert.AreEqual(Map, owned.gameObject.scene.name, "the character lives in the match scene");
+            Assert.IsFalse(lobby.InHub);
+            Assert.IsFalse(SceneManager.GetSceneByName(LobbyRules.HubSceneName).isLoaded, "the map replaced the hub");
             Assert.AreEqual(1, owned.Team);
             Assert.AreEqual(1, owned.PaletteIndex);
             Assert.AreEqual(1, owned.ColorIndex, "in a team game the character wears the team's colour");
             Assert.AreEqual(1, Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None).Length, "one character per player");
+
+            lobby.RequestReturnToLobby();
+            owned = null;
+            yield return WaitForOwnedCharacterIn(LobbyRules.HubSceneName, c => owned = c);
+            Assert.NotNull(owned, "back in the hub with a character");
+            Assert.AreEqual(LobbyPhase.Lobby, lobby.Phase);
+            Assert.IsTrue(lobby.InHub);
+            Assert.IsFalse(SceneManager.GetSceneByName(Map).isLoaded, "the hub replaced the map");
+            Assert.AreEqual(1, Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None).Length, "still one character");
+        }
+
+        private static IEnumerator WaitForOwnedCharacterIn(string scene, System.Action<NetworkedCharacter> found) {
+            for (int frame = 0; frame < 3600; frame++) {
+                NetworkedCharacter character = Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None)
+                    .FirstOrDefault(c => c.IsOwner && c.gameObject.scene.name == scene);
+                if (character != null) {
+                    found(character);
+                    yield break;
+                }
+                yield return null;
+            }
         }
 
         private static int FreeUdpPort() {
@@ -278,13 +404,15 @@ namespace Fragsurf.ReplayHarness {
                 Object.Destroy(character.gameObject);
             if (_spawnService != null) Object.Destroy(_spawnService);
             _spawnService = null;
+            GameSession.ReturnToMenuWhenSessionEnds = true;
 
-            // The map replaced every other scene; leave an empty one behind for the next test.
+            // The hub or the map replaced every other scene; leave an empty one behind for the next test.
+            Scene hub = SceneManager.GetSceneByName(LobbyRules.HubSceneName);
             Scene map = SceneManager.GetSceneByName(Map);
-            if (map.isLoaded) {
+            if (hub.isLoaded || map.isLoaded)
                 SceneManager.CreateScene("AfterLobbyTest");
-                yield return SceneManager.UnloadSceneAsync(map);
-            }
+            if (hub.isLoaded) yield return SceneManager.UnloadSceneAsync(hub);
+            if (map.isLoaded) yield return SceneManager.UnloadSceneAsync(map);
             yield return null;
         }
     }

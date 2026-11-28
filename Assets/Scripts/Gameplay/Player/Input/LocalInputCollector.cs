@@ -90,7 +90,7 @@ namespace Fragsurf.Movement {
         }
 
         private void SampleBufferedState() {
-            if (InGameMenu.IsOpen) {
+            if (InGameMenu.IsOpen || LobbyScreen.BlocksGameplay) {
                 _bufferedState = default;
                 _pendingDirectionalState = default;
                 _pendingReleaseDirectionalState = default;

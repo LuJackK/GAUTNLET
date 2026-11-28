@@ -69,6 +69,29 @@ namespace Fragsurf.ReplayHarness {
             Assert.IsEmpty(Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None), "no player exists until a client joins");
         }
 
+        [UnityTest]
+        public IEnumerator Launch_LobbyModeWaitsInTheHub() {
+            foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
+                Object.DontDestroyOnLoad(root);
+            ushort port;
+            using (var socket = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+                port = (ushort)((IPEndPoint)socket.Client.LocalEndPoint).Port;
+
+            DedicatedServer server = DedicatedServer.Launch(
+                new DedicatedServerOptions { Enabled = true, Port = port, Map = Map, LobbyMode = true }, ownsProcess: false);
+            for (int frame = 0; frame < 3600 && !server.Ready && server.Failure == null; frame++)
+                yield return null;
+            Assert.IsNull(server.Failure);
+            Assert.IsTrue(server.Ready, "server was not ready after 3600 frames");
+
+            Lobby lobby = Lobby.Instance;
+            Assert.AreEqual(LobbyPhase.Lobby, lobby.Phase, "-lobby waits for an owner to start");
+            Assert.IsTrue(lobby.InHub);
+            Assert.IsTrue(SceneManager.GetSceneByName(GAUNTLET.Networking.LobbyRules.HubSceneName).isLoaded);
+            Assert.IsFalse(SceneManager.GetSceneByName(Map).isLoaded, "the map loads only when the owner starts");
+            Assert.AreEqual(Map, lobby.Settings.map, "-map is the map the lobby starts with");
+        }
+
         [Test]
         public void Launch_RefusesAnUnreadableCommandLine() {
             LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Not started"));
@@ -88,12 +111,13 @@ namespace Fragsurf.ReplayHarness {
             yield return null;
             foreach (NetworkManager manager in managers)
                 if (manager != null) Object.Destroy(manager.gameObject);
-            // The map replaced every other scene; leave an empty one behind for the next test.
+            // The map or the hub replaced every other scene; leave an empty one behind for the next test.
             Scene map = SceneManager.GetSceneByName(Map);
-            if (map.isLoaded) {
+            Scene hub = SceneManager.GetSceneByName(GAUNTLET.Networking.LobbyRules.HubSceneName);
+            if (map.isLoaded || hub.isLoaded)
                 SceneManager.CreateScene("AfterDedicatedServerTest");
-                yield return SceneManager.UnloadSceneAsync(map);
-            }
+            if (map.isLoaded) yield return SceneManager.UnloadSceneAsync(map);
+            if (hub.isLoaded) yield return SceneManager.UnloadSceneAsync(hub);
             Scene menu = SceneManager.GetSceneByName("MenuScreen");
             if (menu.isLoaded) yield return SceneManager.UnloadSceneAsync(menu);
             yield return null;
