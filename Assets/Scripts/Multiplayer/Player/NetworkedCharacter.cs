@@ -601,13 +601,54 @@ namespace Fragsurf.Movement {
                 scale *= Mathf.Max(0f, combat.parryReflectMultiplier);
             }
 
-            Vector3 launch = KnockbackMath.Launch(percent, definition.launchBase, definition.launchScaling, direction, combat.weight) * scale;
-            _character.ApplyKnockback(launch, replaceVelocity: true);
+            Vector3 launch = LaunchServer(percent, definition.launchBase, definition.launchScaling, direction, scale,
+                                          definition.id ?? reason);
 
             if (_combatDebugLogging) {
                 string attackerId = definition.id ?? "<null>";
                 Debug.Log($"[NetworkedCharacter] Server knockback hit. objectId={ObjectId}, attackerHitboxId={attackerId}, reason={reason}, percent={previous:F1}->{percent:F1}, launch={launch} ({launch.magnitude:F1} m/s)", this);
             }
+        }
+
+        // The one place a Knockback-mode launch is applied: a hit, or a gym test pad. Tells the
+        // owner what it was (LaunchedLocally), for the gym's launch readout.
+        [Server]
+        private Vector3 LaunchServer(float percent, float launchBase, float launchScaling, Vector3 direction, float scale, string source) {
+            CombatConfig combat = _character.movementConfig.combat;
+            Vector3 launch = KnockbackMath.Launch(percent, launchBase, launchScaling, direction, combat.weight) * scale;
+            _character.ApplyKnockback(launch, replaceVelocity: true);
+            if (Owner != null && Owner.IsValid)
+                LaunchedTargetRpc(Owner, launch, percent, source ?? string.Empty);
+            return launch;
+        }
+
+        /// <summary>Owner side: this player was just launched (velocity change, percentage it was computed with, source).</summary>
+        public event System.Action<Vector3, float, string> LaunchedLocally;
+
+        [TargetRpc]
+        private void LaunchedTargetRpc(NetworkConnection connection, Vector3 launch, float percent, string source) {
+            LaunchedLocally?.Invoke(launch, percent, source);
+        }
+
+        /// <summary>Gym and test tools: sets this player's percentage. Server only, Knockback mode only.</summary>
+        [Server]
+        public void SetDamagePercentServer(float percent) {
+            if (IsServerInitialized && IsKnockbackMode)
+                _damagePercent.Value = KnockbackMath.AddPercent(0f, percent);
+        }
+
+        /// <summary>
+        /// Gym test pads: launches this player as if hit by <paramref name="launchBase"/> and
+        /// <paramref name="launchScaling"/> at <paramref name="percent"/>, through the same path as
+        /// a real hit, and leaves the percentage at that value. Server only, Knockback mode only.
+        /// </summary>
+        [Server]
+        public bool TestLaunchServer(float percent, float launchBase, float launchScaling, Vector3 direction, float scale, string source) {
+            if (!IsServerInitialized || !IsKnockbackMode || _respawnRoutineRunning || _character == null)
+                return false;
+            SetDamagePercentServer(percent);
+            LaunchServer(_damagePercent.Value, launchBase, launchScaling, direction, scale, source);
+            return true;
         }
 
         private static NetworkedCharacter ResolveHitboxOwner(Hitbox hitbox) {

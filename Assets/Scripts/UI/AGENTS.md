@@ -15,6 +15,7 @@ This folder contains small Unity UI helpers for menus, player HUD readouts, worl
 - `SingleEventSystemGuard.cs` owns the one `EventSystem`: a persistent object created at startup with an `InputSystemUIInputModule`. After every scene load it switches off any EventSystem the scene brought. Scenes do not need one.
 - `Speedometer.cs` defines `VelocityDisplay` and shows `SurfCharacter.moveData.velocity` in a TMP text field. The class/file name mismatch is intentional in the current codebase but can be surprising.
 - `StaminaUI.cs` builds stamina bar instances from a prefab and fills them from `SurfCharacter.moveData.stamina`, `MaxStamina` and `StaminaRegenRate` (base plus pickup upgrades). It also shows melee and parry cooldowns. In Knockback mode it hides the health bar and shows the local player's exact damage percentage in its place.
+- `KnockbackTestPanel.cs` is the gym's launch readout (OnGUI, top right), on the KNOCKBACK station object: speed, percentage, height, distance and airtime of each launch of the local player (`NetworkedCharacter.LaunchedLocally`), and the `[`, `]` and backslash keys to change the host player's percentage. A dev tool; see "Testing launches in the gym" in `MOVEMENT.md`.
 
 ## Dependencies And Flows
 

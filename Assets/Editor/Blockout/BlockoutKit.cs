@@ -329,6 +329,7 @@ public static class BlockoutKit {
         Label("BOUNCE", new Vector3(-30f, 7f, 24f), 8f, bounce);
 
         AddPickupStation(root);
+        AddKnockbackStation(root);
 
         // No player in the scene: the network spawns it on a spawn point. GameSession starts a
         // local host when Play is pressed with a scene that has spawn points open.
@@ -404,6 +405,113 @@ public static class BlockoutKit {
             Label(definitions[i].DisplayName.Replace(' ', (char)10), new Vector3(x, 3f, PickupStationZ), 2f, station);
         }
         Label("PICKUPS", new Vector3(0f, 5f, PickupStationZ), 8f, station);
+    }
+
+    // ---- Knockback station ------------------------------------------------------------
+
+    private const string KnockbackStationName = "Knockback";
+    // A lane along +x between the bounce row and the pickups, clear of every other station.
+    private const float KnockbackLaneMinZ = 34f;
+    private const float KnockbackLaneMaxZ = 62f;
+    private const float KnockbackPadX = -46.5f;   // pads' min corner, 3 cells square
+    private const float KnockbackMaxMetres = 50f;
+
+    private struct KnockbackPadSpec {
+        public Fragsurf.Combat.KnockbackTestAttack attack;
+        public float percent;
+        public float scale;
+        public KnockbackPadSpec(Fragsurf.Combat.KnockbackTestAttack attack, float percent, float scale = 1f) {
+            this.attack = attack; this.percent = percent; this.scale = scale;
+        }
+    }
+
+    private static readonly KnockbackPadSpec[] KnockbackPads = {
+        new KnockbackPadSpec(Fragsurf.Combat.KnockbackTestAttack.Punch, 0f),
+        new KnockbackPadSpec(Fragsurf.Combat.KnockbackTestAttack.Punch, 50f),
+        new KnockbackPadSpec(Fragsurf.Combat.KnockbackTestAttack.Punch, 100f),
+        new KnockbackPadSpec(Fragsurf.Combat.KnockbackTestAttack.Punch, 150f),
+        new KnockbackPadSpec(Fragsurf.Combat.KnockbackTestAttack.Punch, 100f, 1.4f),
+        new KnockbackPadSpec(Fragsurf.Combat.KnockbackTestAttack.Rocket, 100f),
+        new KnockbackPadSpec(Fragsurf.Combat.KnockbackTestAttack.Slam, 100f),
+    };
+
+    [MenuItem("GAUNTLET/Blockout/Add Knockback Station To Open Scene")]
+    private static void AddKnockbackStationMenu() {
+        Scene scene = SceneManager.GetActiveScene();
+        GameObject blockout = System.Array.Find(scene.GetRootGameObjects(), go => go.name == "Blockout");
+        AddKnockbackStation(blockout != null ? blockout.transform : null);
+        EditorSceneManager.MarkSceneDirty(scene);
+    }
+
+    // Batch entry (-executeMethod BlockoutKit.AddKnockbackStationToGymBatch): adds the station
+    // to the gym scene as it is, without rebuilding the rest of it.
+    public static void AddKnockbackStationToGymBatch() {
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(GymScene) == null) {
+            Debug.LogError($"Gym scene not found at {GymScene}. {GAUNTLET.DevScenes.BlockoutGymRebuildHint}");
+            EditorApplication.Exit(1);
+            return;
+        }
+        Scene scene = EditorSceneManager.OpenScene(GymScene, OpenSceneMode.Single);
+        AddKnockbackStationMenu();
+        EditorApplication.Exit(EditorSceneManager.SaveScene(scene) ? 0 : 1);
+    }
+
+    // A row of launch pads at the west end of a long open lane, each throwing you east (+x)
+    // with a real attack's values at a fixed percentage, and distance lines every 5 m from the
+    // pads so a launch can be read off the floor. The readout panel (top right) measures each
+    // flight. Replaces an earlier station.
+    private static void AddKnockbackStation(Transform root) {
+        Transform old = root != null ? root.Find(KnockbackStationName) : GameObject.Find(KnockbackStationName)?.transform;
+        if (old != null) Object.DestroyImmediate(old.gameObject);
+
+        Transform station = Group(KnockbackStationName, root);
+        station.gameObject.AddComponent<GAUNTLET.UI.KnockbackTestPanel>();
+
+        float laneWidth = KnockbackLaneMaxZ - KnockbackLaneMinZ;
+        float padCentreX = KnockbackPadX + 1.5f;
+        float spacing = laneWidth / KnockbackPads.Length;
+        for (int i = 0; i < KnockbackPads.Length; i++) {
+            KnockbackPadSpec spec = KnockbackPads[i];
+            float z = KnockbackLaneMinZ + spacing * i + (spacing - 3f) * 0.5f;
+            string title = spec.attack.ToString().ToUpperInvariant();
+            string detail = $"{spec.percent:0}%" + (Mathf.Approximately(spec.scale, 1f) ? "" : $"\ncharged x{spec.scale:0.#}");
+
+            // Flat marking, flush with the floor: no collider, so it is not a step.
+            Marking($"Pad {title} {detail.Replace('\n', ' ')}", new Vector3(KnockbackPadX, 0f, z), new Vector3(3f, 0.02f, 3f), Tint.Bounce, station);
+
+            var trigger = new GameObject($"Launch {title} {spec.percent:0}%").AddComponent<BoxCollider>();
+            trigger.transform.SetParent(station, false);
+            trigger.transform.position = new Vector3(padCentreX, 0f, z + 1.5f) * Cell;
+            trigger.transform.rotation = Quaternion.Euler(0f, 90f, 0f);   // forward is +x, down the lane
+            trigger.isTrigger = true;
+            trigger.size = new Vector3(3f, 2f, 3f) * Cell;
+            trigger.center = new Vector3(0f, 1f, 0f) * Cell;
+            var pad = trigger.gameObject.AddComponent<Fragsurf.Combat.KnockbackTestPad>();
+            pad.attack = spec.attack;
+            pad.percent = spec.percent;
+            pad.scale = spec.scale;
+
+            Label($"{title}\n{detail}", new Vector3(padCentreX, 2.5f, z), 2f, station);
+        }
+
+        // Distance lines across the lane, measured from the pads' centre.
+        for (float metres = 5f; metres <= KnockbackMaxMetres + 0.01f; metres += 5f) {
+            float x = padCentreX + metres / Cell;
+            bool major = Mathf.Approximately(metres % 10f, 0f);
+            Marking($"{metres:0} m line", new Vector3(x - 0.1f, 0f, KnockbackLaneMinZ), new Vector3(major ? 0.3f : 0.15f, 0.01f, laneWidth),
+                    major ? Tint.Blocked : Tint.Ramp, station);
+            Label($"{metres:0} m", new Vector3(x, 1f, KnockbackLaneMinZ - 0.5f), major ? 3f : 2f, station);
+        }
+
+        Label("KNOCKBACK\nstep on a pad", new Vector3(padCentreX + 8f, 7f, KnockbackLaneMinZ), 6f, station);
+    }
+
+    // A block that is only paint: no collider, not on the Ground layer.
+    private static GameObject Marking(string name, Vector3 min, Vector3 size, Tint tint, Transform parent) {
+        GameObject go = Block(name, min, size, tint, parent);
+        foreach (Collider collider in go.GetComponents<Collider>()) Object.DestroyImmediate(collider);
+        go.layer = 0;
+        return go;
     }
 
     private static Transform Group(string name, Transform parent) {

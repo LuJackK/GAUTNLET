@@ -101,6 +101,12 @@ Shown by `PlayerHealthBillboard` (the name heats from white through yellow, oran
 
 Not done yet: hitstun, so a launched player can act at once, and an active melee lunge or charge hover keeps steering their velocity; blast zones and ring-outs.
 
+### Testing launches in the gym
+
+The gym (`Assets/Scenes/Dev/BlockoutGym.unity`) has a KNOCKBACK station: a row of pads at the west end of an open lane, with distance lines every 5 m measured from the pads. Each pad (`KnockbackTestPad`) launches whoever steps on it down the lane with a real attack's values from their own config (punch at 0, 50, 100 and 150%, a full-charge punch, rocket and slam at 100%), through the same host path as a hit (`NetworkedCharacter.TestLaunchServer`), and leaves their percentage at the pad's value. The rocket and slam pads use the real launch strength, but a fixed 45 degree direction instead of the blast's geometry.
+
+`KnockbackTestPanel` (top right, only in a scene with the station) measures every launch of the local player, a pad or a real hit: launch speed and percentage, highest point above the start, level distance from the start and time until landing, for the last six. On a host, `[` and `]` lower and raise your percentage by 10 and `\` resets it, so a real punch from a second player can be felt at any percentage. To change the pads, edit `KnockbackPads` in `BlockoutKit` and run **GAUNTLET > Blockout > Add Knockback Station To Open Scene** (or `-executeMethod BlockoutKit.AddKnockbackStationToGymBatch`).
+
 ## Tuning for feel
 
 - Tune on `Assets/Prefabs/Player/Player.prefab`: SurfCharacter > Movement Config. Movement values are under **Deadlock**, in metres and seconds (1 Deadlock unit = 0.0254 m).
