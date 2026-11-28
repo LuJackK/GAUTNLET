@@ -35,6 +35,9 @@ namespace Fragsurf.Movement {
         private NetworkedCharacterCameraOwnershipGuard _cameraOwnershipGuard;
         private NetworkedCharacterPredictionReconcileService _predictionReconcileService;
         private readonly SyncVar<int> _currentHealth = new();
+        // Knockback mode: the damage percentage. Server owned and read only by the host at hit
+        // time, so it is not part of MoveData. Reset on every spawn.
+        private readonly SyncVar<float> _damagePercent = new();
         // Who this player is in the lobby's terms. Set by the server (PlayerSpawnService) at spawn
         // and whenever the lobby changes.
         private readonly SyncVar<int> _team = new(LobbyRules.NoTeam);
@@ -71,6 +74,11 @@ namespace Fragsurf.Movement {
         internal Vector3 CurrentVelocity => (_character != null && _character.moveData != null) ? _character.moveData.velocity : Vector3.zero;
         public int CurrentHealth => _currentHealth.Value;
         public int MaxHealth => Mathf.Max(1, _maxHealth);
+        /// <summary>Knockback mode: how far this player's hits launch them. Zero in Health mode.</summary>
+        public float DamagePercent => _damagePercent.Value;
+        /// <summary>True when hits score percentage and launch (MovementConfig.combat.mode).</summary>
+        public bool IsKnockbackMode => _character != null && _character.movementConfig != null &&
+                                       _character.movementConfig.combat != null && _character.movementConfig.combat.IsKnockback;
         /// <summary>The player's team, or LobbyRules.NoTeam in a free-for-all.</summary>
         public int Team => _team.Value;
         public int PaletteIndex => _paletteIndex.Value;
@@ -78,6 +86,8 @@ namespace Fragsurf.Movement {
         public int ColorIndex => _colorIndex.Value;
 
         public event System.Action<int, int, bool> HealthChanged;
+        /// <summary>Previous percentage, new percentage, as server.</summary>
+        public event System.Action<float, float, bool> DamagePercentChanged;
         /// <summary>Team, palette or colour changed.</summary>
         public event System.Action AppearanceChanged;
 
@@ -124,6 +134,7 @@ namespace Fragsurf.Movement {
             _cameraOwnershipGuard = new NetworkedCharacterCameraOwnershipGuard(this);
             _predictionReconcileService = new NetworkedCharacterPredictionReconcileService(this);
             _currentHealth.OnChange += CurrentHealth_OnChange;
+            _damagePercent.OnChange += DamagePercent_OnChange;
             _team.OnChange += Appearance_OnChange;
             _paletteIndex.OnChange += Appearance_OnChange;
             _colorIndex.OnChange += Appearance_OnChange;
@@ -173,6 +184,7 @@ namespace Fragsurf.Movement {
         public override void OnStartServer() {
             base.OnStartServer();
             _currentHealth.Value = MaxHealth;
+            _damagePercent.Value = 0f;
         }
 
         public override void OnOwnershipClient(NetworkConnection prevOwner) {
@@ -199,6 +211,7 @@ namespace Fragsurf.Movement {
         private void OnDestroy() {
             UnsubscribeFromHurtbox();
             _currentHealth.OnChange -= CurrentHealth_OnChange;
+            _damagePercent.OnChange -= DamagePercent_OnChange;
             _team.OnChange -= Appearance_OnChange;
             _paletteIndex.OnChange -= Appearance_OnChange;
             _colorIndex.OnChange -= Appearance_OnChange;
@@ -288,6 +301,8 @@ namespace Fragsurf.Movement {
             if (!IsServerInitialized)
                 return;
 
+            // Every spawn and respawn starts a new stock at zero percent.
+            _damagePercent.Value = 0f;
             uint epoch = _movementEpoch + 1;
             ApplyAuthoritativeSpawnPoseLocal(position, rotation, epoch);
             ApplyAuthoritativeSpawnPoseObserversRpc(position, rotation, epoch);
@@ -447,6 +462,10 @@ namespace Fragsurf.Movement {
             HealthChanged?.Invoke(prev, next, asServer);
         }
 
+        private void DamagePercent_OnChange(float prev, float next, bool asServer) {
+            DamagePercentChanged?.Invoke(prev, next, asServer);
+        }
+
         private void Appearance_OnChange(int prev, int next, bool asServer) {
             ApplyAppearance();
         }
@@ -516,7 +535,7 @@ namespace Fragsurf.Movement {
                         Debug.Log($"[NetworkedCharacter] Server parry reflected damage. defenderObjectId={ObjectId}, attackerObjectId={attacker.ObjectId}, attackerHitboxId={attackerId}", this);
                     }
 
-                    attacker.ApplyDamageFromHitboxServer(hitbox, "parry-reflect");
+                    attacker.ApplyDamageFromHitboxServer(hitbox, "parry-reflect", reflectedBy: this);
                     return;
                 }
 
@@ -529,7 +548,8 @@ namespace Fragsurf.Movement {
         }
 
         [Server]
-        private void ApplyDamageFromHitboxServer(Hitbox hitbox, string reason, bool ignoreShield = false) {
+        private void ApplyDamageFromHitboxServer(Hitbox hitbox, string reason, bool ignoreShield = false,
+                                                 NetworkedCharacter reflectedBy = null) {
             if (!IsServerInitialized || _respawnRoutineRunning)
                 return;
 
@@ -537,6 +557,11 @@ namespace Fragsurf.Movement {
             if (!ignoreShield && _character != null && _character.TryAbsorbHitWithShield()) {
                 if (_combatDebugLogging)
                     Debug.Log($"[NetworkedCharacter] Server shield absorbed a hit. objectId={ObjectId}, reason={reason}", this);
+                return;
+            }
+
+            if (IsKnockbackMode) {
+                ApplyKnockbackHitServer(hitbox, reason, reflectedBy);
                 return;
             }
 
@@ -550,6 +575,39 @@ namespace Fragsurf.Movement {
 
             if (nextHealth <= 0)
                 StartRespawnRoutineServer();
+        }
+
+        // Knockback mode: the hit adds its percentage, then launches this player with the new
+        // percentage (KnockbackMath). The launch replaces the player's velocity, so a hit sends
+        // them the same way whatever they were doing. Health is not touched and nothing respawns.
+        // Host only; the owner learns of the launch from the next reconcile.
+        [Server]
+        private void ApplyKnockbackHitServer(Hitbox hitbox, string reason, NetworkedCharacter reflectedBy) {
+            if (hitbox == null || _character == null)
+                return;
+
+            HitboxDefinition definition = hitbox.definition;
+            CombatConfig combat = _character.movementConfig.combat;
+            float previous = _damagePercent.Value;
+            float percent = KnockbackMath.AddPercent(previous, definition.percent);
+            _damagePercent.Value = percent;
+
+            // The hit's own direction, except for a parried hit, which throws the attacker away
+            // from the player who parried it.
+            Vector3 direction = hitbox.launchDirection;
+            float scale = Mathf.Max(0f, hitbox.launchScale);
+            if (reflectedBy != null && reflectedBy._character != null && reflectedBy._character.moveData != null) {
+                direction = KnockbackMath.Lifted(CurrentPosition - reflectedBy.CurrentPosition, combat.parryReflectAngle);
+                scale *= Mathf.Max(0f, combat.parryReflectMultiplier);
+            }
+
+            Vector3 launch = KnockbackMath.Launch(percent, definition.launchBase, definition.launchScaling, direction, combat.weight) * scale;
+            _character.ApplyKnockback(launch, replaceVelocity: true);
+
+            if (_combatDebugLogging) {
+                string attackerId = definition.id ?? "<null>";
+                Debug.Log($"[NetworkedCharacter] Server knockback hit. objectId={ObjectId}, attackerHitboxId={attackerId}, reason={reason}, percent={previous:F1}->{percent:F1}, launch={launch} ({launch.magnitude:F1} m/s)", this);
+            }
         }
 
         private static NetworkedCharacter ResolveHitboxOwner(Hitbox hitbox) {

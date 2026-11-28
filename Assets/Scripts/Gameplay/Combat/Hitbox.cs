@@ -16,6 +16,14 @@ namespace Fragsurf.Combat {
         public HitboxDefinition definition;
         public LayerMask targetLayer;
         public bool isActive = false;
+
+        // Knockback mode: which way and how strongly this hit launches, written by the attacker on
+        // the host right before Hurtbox.TakeHit and read by the target in that same call. The
+        // strength itself comes from the definition and the target's percentage (KnockbackMath).
+        [System.NonSerialized] public Vector3 launchDirection = Vector3.up;
+        // Multiplies the launch: the blast falloff, or the charge punch's charge.
+        [System.NonSerialized] public float launchScale = 1f;
+
         private Vector3 _queryLocalPosition;
         private Quaternion _queryLocalRotation;
         private Vector3 _queryLocalScale = Vector3.one;

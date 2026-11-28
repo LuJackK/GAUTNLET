@@ -70,6 +70,14 @@ namespace Fragsurf.Movement {
             return (direction * speed + Vector3.up * lift) * scale;
         }
 
+        // The share of a blast a point gets: 1 at the centre, falloff at the edge, 0 outside.
+        // The same scale BlastPush applies.
+        internal static float BlastFalloff(Vector3 centre, Vector3 point, float radius, float falloff) {
+            float distance = (point - centre).magnitude;
+            if (radius <= 0f || distance >= radius) return 0f;
+            return Mathf.Lerp(1f, Mathf.Clamp01(falloff), distance / radius);
+        }
+
         // Adds a push from outside the movement rules. A dash or slide would overwrite it, so both
         // end, and an upward push leaves the ground.
         internal static void ApplyImpulse(MoveData s, Vector3 impulse) {

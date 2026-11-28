@@ -35,6 +35,7 @@ namespace GAUNTLET.UI
             if (_networkedCharacter != null)
             {
                 _networkedCharacter.HealthChanged += NetworkedCharacter_HealthChanged;
+                _networkedCharacter.DamagePercentChanged += NetworkedCharacter_DamagePercentChanged;
                 _networkedCharacter.AppearanceChanged += RefreshLabel;
                 // The name comes from the lobby roster, which can arrive after the character does.
                 if (Lobby.TryGetInstance(out _lobby))
@@ -53,6 +54,7 @@ namespace GAUNTLET.UI
             if (_networkedCharacter != null)
             {
                 _networkedCharacter.HealthChanged -= NetworkedCharacter_HealthChanged;
+                _networkedCharacter.DamagePercentChanged -= NetworkedCharacter_DamagePercentChanged;
                 _networkedCharacter.AppearanceChanged -= RefreshLabel;
             }
 
@@ -94,6 +96,11 @@ namespace GAUNTLET.UI
         private void NetworkedCharacter_HealthChanged(int prev, int next, bool asServer)
         {
             UpdateLabel(next);
+        }
+
+        private void NetworkedCharacter_DamagePercentChanged(float prev, float next, bool asServer)
+        {
+            RefreshLabel();
         }
 
         private void EnsureLabelObjects()
@@ -155,8 +162,32 @@ namespace GAUNTLET.UI
                     color = worn;
             }
 
+            if (_networkedCharacter != null && _networkedCharacter.IsKnockbackMode)
+            {
+                UpdateKnockbackLabel(playerName, color);
+                return;
+            }
+
             _label.text = string.IsNullOrEmpty(playerName) ? health.ToString() : playerName + "\n" + health;
             _label.color = color;
+        }
+
+        // Knockback mode: the name heats up from white to dark red as the percentage rises, with
+        // the exact number after it, so it reads with any palette and without colour vision. The
+        // colour the player wears (their team's, in a team game) moves to a marker in front.
+        private void UpdateKnockbackLabel(string playerName, Color worn)
+        {
+            float percent = _networkedCharacter.DamagePercent;
+            float fullAt = _surfCharacter != null && _surfCharacter.movementConfig != null
+                ? _surfCharacter.movementConfig.combat.fullHeatPercent
+                : 150f;
+            Color heat = DamageHeat.Evaluate(percent, fullAt);
+
+            string marker = "<color=#" + ColorUtility.ToHtmlStringRGB(worn) + ">■</color> ";
+            string number = "<size=" + Mathf.RoundToInt(_label.fontSize * 0.75f) + ">" + DamageHeat.Format(percent) + "</size>";
+            _label.richText = true;
+            _label.text = string.IsNullOrEmpty(playerName) ? marker + number : marker + playerName + "  " + number;
+            _label.color = heat;
         }
 
         private Transform ResolveAnchor()

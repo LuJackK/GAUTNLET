@@ -49,6 +49,14 @@ namespace Fragsurf.Movement {
         [Range(0f, 1f)] public float knockbackFalloff = 0.3f;
         [Tooltip("Health removed from other players in the blast. Zero only pushes.")]
         public float damage = 1f;
+
+        [Header("Knockback mode")]
+        [Tooltip("Percentage the blast adds to other players. Used instead of damage.")]
+        public float percent = 8f;
+        [Tooltip("Launch speed at the centre at zero percent, m/s. Used instead of knockback, which with knockbackLift still sets the direction; falloff still sets the share at the edge.")]
+        public float launchBase = 8f;
+        [Tooltip("Launch speed at the centre added per point of the target's percentage, m/s.")]
+        public float launchScaling = 0.15f;
     }
 
     // A second melee (R): charge with the same hover as the punch, then dive forward and down. The
@@ -91,6 +99,12 @@ namespace Fragsurf.Movement {
         [Range(0f, 1f)] public float knockbackFalloff = 0.4f;
         [Tooltip("Health removed from other players in the shockwave. Zero only pushes.")]
         public float damage = 1f;
+        [Tooltip("Knockback mode: percentage the shockwave adds to other players. Used instead of damage.")]
+        public float percent = 10f;
+        [Tooltip("Knockback mode: launch speed at the centre at zero percent, m/s. Used instead of knockback, which with knockbackLift still sets the direction; falloff still sets the share at the edge.")]
+        public float launchBase = 9f;
+        [Tooltip("Knockback mode: launch speed at the centre added per point of the target's percentage, m/s.")]
+        public float launchScaling = 0.15f;
 
         [Header("After")]
         public float recoveryDuration = 0.3f;
@@ -106,6 +120,8 @@ namespace Fragsurf.Movement {
         public Vector2 distance = new Vector2(5f, 18f);
         [Tooltip("Where the extra distance comes from. 0 keeps the punch's speed and changes how long it lasts; 1 keeps its duration and changes the speed.")]
         [Range(0f, 1f)] public float speedShare = 0.5f;
+        [Tooltip("Knockback mode: the punch's launch is multiplied by x at the shortest charge and y at full charge.")]
+        public Vector2 launchScale = new Vector2(1f, 1.4f);
 
         // Lunge speed and duration for a charge fraction (0 at the shortest charge, 1 at full),
         // from the punch's own speed and duration.
@@ -116,6 +132,25 @@ namespace Fragsurf.Movement {
             float share = Mathf.Clamp01(speedShare);
             speed *= Mathf.Pow(scale, share);
             duration *= Mathf.Pow(scale, 1f - share);
+        }
+
+        // The charge fraction a lunge started with, read back from its duration (the inverse of
+        // Resolve). MoveData keeps no charge once the lunge starts, and the host needs it at hit
+        // time for the launch. With speedShare 1 the duration does not change with the charge,
+        // so this returns 0.
+        public float ChargeFromLungeDuration(float baseSpeed, float baseDuration, float lungeDuration) {
+            float baseDistance = baseSpeed * baseDuration;
+            float share = Mathf.Clamp01(speedShare);
+            float span = distance.y - distance.x;
+            if (baseDistance <= 0.0001f || lungeDuration <= 0f || share > 0.999f || Mathf.Abs(span) < 0.0001f)
+                return 0f;
+            float scale = Mathf.Pow(lungeDuration / baseDuration, 1f / (1f - share));
+            return Mathf.Clamp01((scale * baseDistance - distance.x) / span);
+        }
+
+        // Knockback mode: what the punch's launch is multiplied by at a charge fraction.
+        public float LaunchScale(float charge) {
+            return Mathf.Lerp(launchScale.x, launchScale.y, Mathf.Clamp01(charge));
         }
     }
 

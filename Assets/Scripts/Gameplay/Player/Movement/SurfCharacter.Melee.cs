@@ -57,8 +57,22 @@ namespace Fragsurf.Movement {
             // Keep rollback simulation self-contained: the attacker records the hit and
             // optional presentation hooks fire outside replay-only passes.
             if (applyGameplaySideEffects) {
+                meleeHitbox.launchDirection = KnockbackMath.FromYaw(state.viewAngles.y, meleeHitbox.definition.launchAngle);
+                meleeHitbox.launchScale = MeleeLaunchScale(state);
                 hit.TakeHit(meleeHitbox);
             }
+        }
+
+        // Knockback mode: the charge punch launches harder the longer it was charged. The charge
+        // is read back from the lunge's duration, since MoveData does not keep it.
+        private float MeleeLaunchScale(MoveData state) {
+            ChargePunchConfig chargePunch = movementConfig.experimental.chargePunch;
+            if (!chargePunch.enabled)
+                return 1f;
+            float charge = chargePunch.ChargeFromLungeDuration(
+                movementConfig.heavyMeleeBaseSpeed * movementConfig.heavyMeleeSpeedMultiplier,
+                movementConfig.heavyMeleeLungeDuration, state.meleeLungeDuration);
+            return chargePunch.LaunchScale(charge);
         }
 
         // Things that are not players but react to a punch (pickups, objectives). Host only, on a

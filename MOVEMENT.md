@@ -64,9 +64,42 @@ How they fit the simulation:
 - The slam reuses the melee state machine with `MoveData.meleeKind = Slam`. Its movement is in `SurfController.Abilities.cs`, its charge and dive in `SurfCharacter.Abilities.cs`.
 - The rocket is part of its firer's `MoveData` (`rocketActive`, `rocketPosition`, `rocketVelocity`, `rocketTimer`), stepped in `SimulationTick` with a sphere cast against world geometry. It is predicted and replayed with the player, and so is the push on the firer.
 - Pickup buffs (faster melee and parry cooldowns, longer parry, parry break, shield, shield pierce, jetpack fuel) are timers and charges in `MoveData`, ticked at the start of `SimulationTick` (`PickupBuffs.cs`). Their strength is `MovementConfig.pickupBuffs`. Pickups grant them on the host; see `Assets/Scripts/Gameplay/Pickups/PICKUP_SYSTEM_ARCHITECTURE.md`.
-- What a blast does to other players (damage through `Hurtbox.TakeHit`, knockback through `SurfCharacter.ApplyKnockback`) happens only on the host, on a fresh tick, like a melee hit. Each one costs the players it hits a correction. A rocket only collides with players on the host, so a direct hit is also a correction for the firer.
+- What a blast does to other players (damage through `Hurtbox.TakeHit`, knockback through `SurfCharacter.ApplyKnockback`; in Knockback mode percentage and a launch, see "Knockback") happens only on the host, on a fresh tick, like a melee hit. Each one costs the players it hits a correction. A rocket only collides with players on the host, so a direct hit is also a correction for the firer.
 - Blasts ignore walls: there is no line-of-sight check.
 - The rocket leaves from the middle of the player, not from the camera, so at close range it does not land exactly on the crosshair.
+
+## Knockback
+
+The first step toward the platform fighter in `docs/GAME_DIRECTION.md`: hits add a damage percentage, and the higher it is, the further hits launch. There is no hitstun and no blast zone yet.
+
+The switch is Movement Config > Combat > `mode` (`CombatConfig` in `MovementConfig.cs`). `Health` is the original game and the code default, so tests are unchanged. `Knockback` is set on `Player.prefab`. In Knockback mode health is not used and a hit never respawns anyone.
+
+How a hit becomes a launch, all on the host:
+
+1. The attacker writes the hit's direction and a strength multiplier onto the `Hitbox` (`launchDirection`, `launchScale`) and calls `Hurtbox.TakeHit`. Melee: the attacker's look yaw, tilted up by the hitbox's `launchAngle`; the charge punch multiplies by its charge (`chargePunch.launchScale`, x at the shortest charge, y at full). Rocket and slam: away from the blast centre with their usual lift (the direction `BlastPush` gives), multiplied by the falloff share. In Knockback mode a blast does not push other players itself.
+2. `NetworkedCharacter.PlayerHurtboxComponent_OnTakeHit` runs the usual checks: friendly fire, parry, shield. A team-mate's hit, a shield or a parry stops the whole hit: no percentage, no launch.
+3. `ApplyKnockbackHitServer` adds the hit's `percent` to the target's percentage, then launches with the new value: `KnockbackMath.Launch(percent, launchBase, launchScaling, direction, weight) × launchScale`, which is `(launchBase + percent × launchScaling) / weight` m/s along the direction.
+4. A parry throws the attacker instead, through the same function: away from the player who parried, tilted up by `combat.parryReflectAngle`, times `combat.parryReflectMultiplier`.
+5. The launch goes through `SurfCharacter.ApplyKnockback` with `replaceVelocity`: it replaces the target's whole velocity rather than adding to it, so the same hit at the same percentage always sends them the same way, whether they were running into it or away. It ends a dash or slide and leaves the ground like any push. After that, ordinary movement (gravity, air drag, the speed cap, collision) carries them.
+
+Where the values live:
+
+| What | Where |
+|---|---|
+| Mode, weight, parry reflect, percentage for full red on the name | `movementConfig.combat` |
+| Punch: `percent`, `launchBase`, `launchScaling`, `launchAngle` | The punch's `HitboxDefinition`. On the prefab that is the `Hitbox` component's own definition (`useComponentDefinition`); `movementConfig.heavyMeleeHitbox` holds the same values |
+| Charge punch multiplier | `experimental.chargePunch.launchScale` |
+| Rocket and slam: `percent`, `launchBase`, `launchScaling` | `experimental.rocket`, `experimental.slam`. `knockback` and `knockbackLift` still set the direction, `knockbackFalloff` the share at the edge |
+
+First-pass values: a punch adds 12% and launches at 7 m/s plus 0.18 per percent, 30 degrees up. At 0% that is a nudge of about 2 m; at 100% it is 25 m/s, over 20 m on flat ground (estimated from gravity and air drag, not measured). Rocket: 8%, 8 + 0.15 per percent. Slam: 10%, 9 + 0.15 per percent.
+
+The percentage is a server-owned SyncVar on `NetworkedCharacter` (`DamagePercent`), not part of `MoveData`: only the host reads it, at hit time. It is reset to zero on every spawn and respawn (`ApplyAuthoritativeSpawnPoseServer`). The launch is not predicted. The hit player learns of it from the next reconcile, like every hit, so each launch costs them a correction.
+
+The charge punch's charge is not kept in `MoveData` once the lunge starts. The host reads it back from the lunge's duration (`ChargePunchConfig.ChargeFromLungeDuration`). With `speedShare` 1 the duration does not change with the charge, and the punch launches as if uncharged.
+
+Shown by `PlayerHealthBillboard` (the name heats from white through yellow, orange and red to dark red at `fullHeatPercent`, with the number next to it, and the player's own colour moves to a marker in front) and by `StaminaUI` (the local player's exact percentage where the health bar was). In Health mode both are as before.
+
+Not done yet: hitstun, so a launched player can act at once, and an active melee lunge or charge hover keeps steering their velocity; blast zones and ring-outs.
 
 ## Tuning for feel
 

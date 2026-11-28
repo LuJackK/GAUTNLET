@@ -6311,6 +6311,10 @@ MonoBehaviour:
     damage: 0
     hitForce: 0
     coneAngle: 0.8
+    percent: 12
+    launchBase: 7
+    launchScaling: 0.18
+    launchAngle: 30
   targetLayer:
     serializedVersion: 2
     m_Bits: 64
@@ -9237,6 +9241,12 @@ MonoBehaviour:
     heavyMeleeChargeSinkSpeed: 0.5
     heavyMeleeMoveSpeed: 7
     heavyMeleeSteerAcceleration: 18
+    combat:
+      mode: 1
+      weight: 1
+      parryReflectMultiplier: 1
+      parryReflectAngle: 30
+      fullHeatPercent: 150
     experimental:
       rocket:
         enabled: 1
@@ -9254,6 +9264,9 @@ MonoBehaviour:
         knockbackLift: 3
         knockbackFalloff: 0.3
         damage: 1
+        percent: 8
+        launchBase: 8
+        launchScaling: 0.15
       slam:
         enabled: 1
         minCharge: 0.15
@@ -9272,12 +9285,16 @@ MonoBehaviour:
         knockbackLift: 7
         knockbackFalloff: 0.4
         damage: 1
+        percent: 10
+        launchBase: 9
+        launchScaling: 0.15
         recoveryDuration: 0.3
         cooldown: 1.5
       chargePunch:
         enabled: 1
         distance: {x: 5, y: 18}
         speedShare: 0.5
+        launchScale: {x: 1, y: 1.4}
       jetpack:
         enabled: 1
         requiresFuel: 1
@@ -9299,6 +9316,10 @@ MonoBehaviour:
       damage: 50
       hitForce: 15
       coneAngle: 0.7
+      percent: 12
+      launchBase: 7
+      launchScaling: 0.18
+      launchAngle: 30
     playerHurtbox:
       id: player
       shape: 0

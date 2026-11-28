@@ -2,6 +2,8 @@ using UnityEngine;
 using UnityEngine.UI;
 using System.Collections.Generic;
 using Fragsurf.Movement;
+using GAUNTLET.UI;
+using TMPro;
 
 public class StaminaUI : MonoBehaviour
 {
@@ -38,6 +40,8 @@ public class StaminaUI : MonoBehaviour
     public Color meleeCooldownColor = new Color(1f, 0.42f, 0.08f, 1f);
     public Color silverBorderColor = new Color(0.75f, 0.75f, 0.75f, 1f);
     public Color backgroundColor = new Color(0f, 0f, 0f, 0.45f);
+    [Tooltip("Knockback mode: size of the damage percentage, which replaces the health bar.")]
+    public float damagePercentFontSize = 64f;
 
     private readonly List<Image> _healthImages = new List<Image>();
     private readonly List<Image> _separatorImages = new List<Image>();
@@ -49,6 +53,7 @@ public class StaminaUI : MonoBehaviour
     private RectTransform _staminaRegenPreviewRect;
     private Image _parryCooldownFillImage;
     private Image _meleeCooldownFillImage;
+    private TextMeshProUGUI _damagePercentText;
     private static Sprite _cooldownCircleSprite;
     private static Sprite _cooldownRingSprite;
 
@@ -75,8 +80,47 @@ public class StaminaUI : MonoBehaviour
             RebuildBars();
 
         UpdateHealthItems(ResolveCurrentHealth());
+        UpdateDamagePercent();
         UpdateStaminaFill();
         UpdateCooldownCircles();
+    }
+
+    // Knockback mode: the exact percentage where the health bar would be. Health mode keeps the
+    // health bar and has no percentage.
+    private void UpdateDamagePercent()
+    {
+        bool knockback = networkedPlayer != null && networkedPlayer.IsKnockbackMode;
+        if (healthContainer != null && healthContainer.gameObject.activeSelf == knockback)
+            healthContainer.gameObject.SetActive(!knockback);
+
+        if (!knockback) {
+            if (_damagePercentText != null && _damagePercentText.gameObject.activeSelf)
+                _damagePercentText.gameObject.SetActive(false);
+            return;
+        }
+
+        if (_damagePercentText == null) {
+            RectTransform canvasRoot = ResolveCanvasRoot();
+            if (canvasRoot == null)
+                return;
+            GameObject holder = new GameObject("Damage Percent", typeof(RectTransform));
+            holder.transform.SetParent(canvasRoot, false);
+            RectTransform rect = (RectTransform)holder.transform;
+            rect.anchorMin = rect.anchorMax = new Vector2(0f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchoredPosition = new Vector2(screenSideInset, 0f);
+            rect.sizeDelta = new Vector2(260f, damagePercentFontSize * 1.4f);
+            _damagePercentText = MenuUi.CreateChildText(holder.transform, "Text", damagePercentFontSize, TextAlignmentOptions.MidlineLeft, 0f);
+            _damagePercentText.fontStyle = FontStyles.Bold;
+            _damagePercentText.outlineWidth = 0.2f;
+            _damagePercentText.outlineColor = new Color32(0, 0, 0, 255);
+        }
+
+        if (!_damagePercentText.gameObject.activeSelf)
+            _damagePercentText.gameObject.SetActive(true);
+        float percent = networkedPlayer.DamagePercent;
+        _damagePercentText.text = DamageHeat.Format(percent);
+        _damagePercentText.color = DamageHeat.Evaluate(percent, player.movementConfig.combat.fullHeatPercent);
     }
 
     void RebuildBars()

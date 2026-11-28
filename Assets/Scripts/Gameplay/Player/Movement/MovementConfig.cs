@@ -80,6 +80,10 @@ namespace Fragsurf.Movement {
         [FormerlySerializedAs("airControlAcceleration")]
         public float heavyMeleeSteerAcceleration = 18f;
 
+        [Header("Combat")]
+        [Tooltip("How hits are scored: Health (whole points, respawn at zero) or Knockback (percentage and launches).")]
+        public CombatConfig combat = new CombatConfig();
+
         [Header("Experimental abilities")]
         [Tooltip("Abilities being tried out. Each is off unless switched on here.")]
         public ExperimentalAbilityConfig experimental = new ExperimentalAbilityConfig();
@@ -100,7 +104,11 @@ namespace Fragsurf.Movement {
             coneAngle = 0.7f, // ~45 degrees
             offset = new Vector3(0f, 0f, 0.5f),
             damage = 50f,
-            hitForce = 15f
+            hitForce = 15f,
+            percent = 12f,
+            launchBase = 7f,
+            launchScaling = 0.18f,
+            launchAngle = 30f
         };
 
         public HurtboxDefinition playerHurtbox = new HurtboxDefinition {
@@ -129,6 +137,43 @@ namespace Fragsurf.Movement {
         public float hitForce;
         [Tooltip("Used for Cone shape. 1 = narrow, 0 = 90 deg, -1 = 180 deg")]
         public float coneAngle;
+
+        [Header("Knockback mode")]
+        [Tooltip("Percentage this hit adds to the target.")]
+        public float percent;
+        [Tooltip("Launch speed at zero percent, m/s.")]
+        public float launchBase;
+        [Tooltip("Launch speed added per point of the target's percentage, m/s.")]
+        public float launchScaling;
+        [Tooltip("Degrees above level the hit launches at. Melee launches along the attacker's look yaw.")]
+        public float launchAngle;
+    }
+
+    public enum CombatMode {
+        // Hits remove whole health points; at zero the player respawns.
+        Health,
+        // Hits add a damage percentage and launch the target further the higher it is. Health is
+        // not used and never respawns anyone.
+        Knockback
+    }
+
+    // How hits are scored, and the launch rules that belong to no single hit source. Each hit
+    // source's own values are on its HitboxDefinition (melee) or ability config (rocket, slam).
+    // Fixed for a session and identical on every peer, like the rest of MovementConfig.
+    [System.Serializable]
+    public class CombatConfig {
+        [Tooltip("Health keeps the original rules. Knockback scores percentage and launches.")]
+        public CombatMode mode = CombatMode.Health;
+        [Tooltip("Knockback mode: launch speed is divided by this. 1 is the standard weight.")]
+        public float weight = 1f;
+        [Tooltip("Knockback mode: a parried hit launches its attacker with this share of the launch it would have given.")]
+        public float parryReflectMultiplier = 1f;
+        [Tooltip("Knockback mode: degrees above level a parried attacker is launched at, away from the parrying player.")]
+        public float parryReflectAngle = 30f;
+        [Tooltip("Knockback mode: percentage at which the name above a player is fully dark red. Display only.")]
+        public float fullHeatPercent = 150f;
+
+        public bool IsKnockback => mode == CombatMode.Knockback;
     }
 
     [System.Serializable]

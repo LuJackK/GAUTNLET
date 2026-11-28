@@ -10,10 +10,11 @@ This folder contains small Unity UI helpers for menus, player HUD readouts, worl
 - `MenuUi.cs` builds the pieces those two screens are made of (panels, rows, buttons, input fields) in the in-game menu's look.
 - `MapSelectScreen.cs` lists the hostable maps (display name and scene name, set in the Inspector) and raises `MapSelected`.
 - `InGameMenu.cs` is the Escape overlay. It is created at startup, persists across scenes and builds its own canvas in code. In a match it offers Resume, Main Menu and Quit; in `MenuScreen` only Resume and Quit. While it is open the cursor is free and `LocalInputCollector` and `PlayerAiming` ignore input (`InGameMenu.IsOpen`).
-- `PlayerHealthBillboard.cs` creates and updates a world-space `TextMesh` label above non-owned players: their lobby name and health, in the colour they wear (the team colour in a team game). It subscribes to `NetworkedCharacter.HealthChanged`, hides the label for the owning player, and faces the active camera in `LateUpdate`.
+- `PlayerHealthBillboard.cs` creates and updates a world-space `TextMesh` label above non-owned players: their lobby name and health, in the colour they wear (the team colour in a team game). It subscribes to `NetworkedCharacter.HealthChanged`, hides the label for the owning player, and faces the active camera in `LateUpdate`. In Knockback mode it shows the name and the damage percentage instead, both in a heat colour from white to dark red (`DamageHeat`, full at `combat.fullHeatPercent`), with the colour the player wears on a small square in front. The number is always shown because colour alone does not read for everyone.
+- `DamageHeat.cs` is that colour ramp and the percentage's text format, shared by the billboard and the HUD.
 - `SingleEventSystemGuard.cs` owns the one `EventSystem`: a persistent object created at startup with an `InputSystemUIInputModule`. After every scene load it switches off any EventSystem the scene brought. Scenes do not need one.
 - `Speedometer.cs` defines `VelocityDisplay` and shows `SurfCharacter.moveData.velocity` in a TMP text field. The class/file name mismatch is intentional in the current codebase but can be surprising.
-- `StaminaUI.cs` builds stamina bar instances from a prefab and fills them from `SurfCharacter.moveData.stamina`, `MaxStamina` and `StaminaRegenRate` (base plus pickup upgrades). It also shows melee and parry cooldowns.
+- `StaminaUI.cs` builds stamina bar instances from a prefab and fills them from `SurfCharacter.moveData.stamina`, `MaxStamina` and `StaminaRegenRate` (base plus pickup upgrades). It also shows melee and parry cooldowns. In Knockback mode it hides the health bar and shows the local player's exact damage percentage in its place.
 
 ## Dependencies And Flows
 
