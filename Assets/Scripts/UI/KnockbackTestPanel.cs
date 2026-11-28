@@ -5,7 +5,7 @@ using UnityEngine;
 namespace GAUNTLET.UI {
 
     // The gym's knockback readout (Knockback mode). For every launch of the local player (a hit
-    // or a KnockbackTestPad) it shows the launch speed and percentage, then measures the flight:
+    // or a KnockbackTestPad) it shows the launch speed, percentage and hitstun, then measures the flight:
     // highest point above the start, level distance from the start, and time until landing.
     // On a host, [ and ] lower and raise the local player's percentage by 10 and \ resets it,
     // so a real punch from another player can be tried at any percentage. Lives on the gym's
@@ -21,6 +21,7 @@ namespace GAUNTLET.UI {
             public string source;
             public float percent;
             public float speed;
+            public float hitstun;
             public Vector3 start;
             public Vector3 last;
             public float apex;
@@ -80,7 +81,7 @@ namespace GAUNTLET.UI {
                 _player.SetDamagePercentServer(0f);
         }
 
-        private void OnLaunched(Vector3 launch, float percent, string source) {
+        private void OnLaunched(Vector3 launch, float percent, float hitstunSeconds, string source) {
             if (_current != null)
                 Finish();
             Vector3 position = Position();
@@ -88,6 +89,7 @@ namespace GAUNTLET.UI {
                 source = string.IsNullOrEmpty(source) ? "hit" : source,
                 percent = percent,
                 speed = launch.magnitude,
+                hitstun = hitstunSeconds,
                 start = position,
                 last = position,
             };
@@ -129,7 +131,7 @@ namespace GAUNTLET.UI {
         }
 
         private static string Describe(Flight flight) {
-            return $"{flight.source}: {flight.speed:0.0} m/s at {flight.percent:0}%   up {flight.apex:0.0} m   out {flight.distance:0.0} m   {flight.time:0.00} s";
+            return $"{flight.source}: {flight.speed:0.0} m/s at {flight.percent:0}%   stun {flight.hitstun:0.00} s   up {flight.apex:0.0} m   out {flight.distance:0.0} m   {flight.time:0.00} s";
         }
 
         private void OnGUI() {

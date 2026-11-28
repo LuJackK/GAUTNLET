@@ -16,6 +16,11 @@ namespace GAUNTLET.UI
         private TextMesh _label;
         private Camera _cachedCamera;
         private Lobby _lobby;
+        // -1 when not stunned, otherwise which half of the flash is showing.
+        private int _shownStunPhase = -1;
+        private const float StunFlashRate = 6f;
+        private static readonly string StunColorA = "#ffd040";
+        private static readonly string StunColorB = "#ffffff";
 
         public void Initialize(NetworkedCharacter networkedCharacter, SurfCharacter surfCharacter)
         {
@@ -80,6 +85,15 @@ namespace GAUNTLET.UI
 
             if (!shouldShow)
                 return;
+
+            // Knockback mode: STUNNED flashes over the name while the player is in hitstun, read from
+            // the state this peer shows for them (interpolated host state on a client).
+            int stunPhase = StunPhase();
+            if (stunPhase != _shownStunPhase)
+            {
+                _shownStunPhase = stunPhase;
+                RefreshLabel();
+            }
 
             Transform anchor = ResolveAnchor();
             _labelRoot.position = anchor.position + localOffset;
@@ -187,7 +201,17 @@ namespace GAUNTLET.UI
             string number = "<size=" + Mathf.RoundToInt(_label.fontSize * 0.75f) + ">" + DamageHeat.Format(percent) + "</size>";
             _label.richText = true;
             _label.text = string.IsNullOrEmpty(playerName) ? marker + number : marker + playerName + "  " + number;
+            int stunPhase = StunPhase();
+            if (stunPhase >= 0)
+                _label.text = "<color=" + (stunPhase == 0 ? StunColorA : StunColorB) + ">STUNNED</color>\n" + _label.text;
             _label.color = heat;
+        }
+
+        private int StunPhase()
+        {
+            if (_networkedCharacter == null || !_networkedCharacter.IsKnockbackMode || _surfCharacter == null || !_surfCharacter.InHitstun)
+                return -1;
+            return Mathf.FloorToInt(Time.time * StunFlashRate) % 2;
         }
 
         private Transform ResolveAnchor()

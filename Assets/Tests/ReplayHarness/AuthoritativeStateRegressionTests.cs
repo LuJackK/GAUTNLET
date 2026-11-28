@@ -106,7 +106,10 @@ namespace Fragsurf.ReplayHarness {
                     parrySuccessThisFrame = true,
                     lastConsumedJumpPressFrame = 37,
                     lastConsumedDashPressFrame = 39,
-                    lastConsumedParryPressFrame = 41
+                    lastConsumedParryPressFrame = 41,
+                    hitstunTicks = 23,
+                    hitstunBufferedPresses = InputFrame.BTN_JUMP | InputFrame.BTN_DASH,
+                    hitstunHeldLock = InputFrame.BTN_MELEE
                 };
 
                 character.moveData = source.Clone();
@@ -284,6 +287,9 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(expected.lastConsumedJumpPressFrame, actual.lastConsumedJumpPressFrame);
             Assert.AreEqual(expected.lastConsumedDashPressFrame, actual.lastConsumedDashPressFrame);
             Assert.AreEqual(expected.lastConsumedParryPressFrame, actual.lastConsumedParryPressFrame);
+            Assert.AreEqual(expected.hitstunTicks, actual.hitstunTicks, "hitstun must be in the reconcile payload");
+            Assert.AreEqual(expected.hitstunBufferedPresses, actual.hitstunBufferedPresses);
+            Assert.AreEqual(expected.hitstunHeldLock, actual.hitstunHeldLock);
         }
 
         private static void AssertVector3Equal(Vector3 expected, Vector3 actual) {

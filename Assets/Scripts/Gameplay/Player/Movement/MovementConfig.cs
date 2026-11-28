@@ -173,7 +173,21 @@ namespace Fragsurf.Movement {
         [Tooltip("Knockback mode: percentage at which the name above a player is fully dark red. Display only.")]
         public float fullHeatPercent = 150f;
 
+        [Header("Hitstun (Knockback mode)")]
+        [Tooltip("A launch takes control away for a time that grows with its speed. Off: launches never stun, as before hitstun existed.")]
+        public bool hitstunEnabled = true;
+        [Tooltip("Launch speed (m/s) below which a launch gives no hitstun.")]
+        public float hitstunStartSpeed = 5f;
+        [Tooltip("Seconds of hitstun per m/s of launch speed above the start speed.")]
+        public float hitstunSecondsPerSpeed = 0.025f;
+        [Tooltip("Longest hitstun, seconds.")]
+        public float hitstunMaxSeconds = 1.2f;
+        [Tooltip("A jump, dash, rocket or melee press this close to the end of hitstun (seconds) is acted on the first tick after it.")]
+        public float recoveryBufferSeconds = 0.1f;
+
         public bool IsKnockback => mode == CombatMode.Knockback;
+        // Hitstun applies only to Knockback-mode launches. Health mode never has any.
+        public bool HitstunActive => IsKnockback && hitstunEnabled;
     }
 
     [System.Serializable]

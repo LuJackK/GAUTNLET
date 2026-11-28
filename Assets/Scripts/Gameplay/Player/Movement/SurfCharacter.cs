@@ -375,7 +375,10 @@ namespace Fragsurf.Movement {
 
             PickupBuffs.Tick(state, deltaTime);
             TickParryTimers(ref state, deltaTime);
-            ApplyInputToState(ref state, input);
+            // Hitstun: the rules see only the look angles while it lasts (SurfCharacter.Hitstun.cs).
+            int hitstunAtStart = state.hitstunTicks;
+            _control = ResolveControlInput(state, input, RecoveryBufferTicks(movementConfig.combat, deltaTime));
+            ApplyInputToState(ref state, input, _control);
             UpdateParryState(ref state);
             UpdateMeleeState(ref state, deltaTime);
             UpdateRocket(ref state, deltaTime, allowGameplaySideEffects);
@@ -392,6 +395,7 @@ namespace Fragsurf.Movement {
 
             ProcessHitboxes(ref state, allowGameplaySideEffects);
             SyncMeleeRuntimeState(state);
+            CountDownHitstun(state, hitstunAtStart);
             StoreSimulationDiagnostics(input.frame, state);
 
             // characterRenderer.ApplyState moved to Update() to avoid redundant calls during rollback resimulations
@@ -512,8 +516,10 @@ namespace Fragsurf.Movement {
             _simulationDiagnosticFrameAtSlot[slot] = frame;
         }
 
-        private void ApplyInputToState (ref MoveData state, InputFrame input) {
-            state.lastInput = input;
+        // lastInput keeps the raw input (it seeds prediction of the next tick); every rule reads
+        // control, which is the raw input except during and just after hitstun.
+        private void ApplyInputToState (ref MoveData state, InputFrame rawInput, InputFrame input) {
+            state.lastInput = rawInput;
             
             state.verticalAxis   = input.stickY / 127f;
             state.horizontalAxis = input.stickX / 127f;

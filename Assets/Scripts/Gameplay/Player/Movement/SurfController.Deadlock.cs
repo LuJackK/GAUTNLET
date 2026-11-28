@@ -50,9 +50,13 @@ namespace Fragsurf.Movement {
             s.coyoteTimer = s.grounded ? Mathf.Max(0f, d.lateJumpWindow)
                 : Mathf.Max(0f, Mathf.Min(s.coyoteTimer, Mathf.Max(0f, d.lateJumpWindow)) - dt);
 
+            // Hitstun: no wall probes at all, so no wall jump and no mantle (the cancel rule
+            // already ended any mantle and cleared the wall).
             if (s.moveType == MoveType.Walk && !s.mantling) {
-                UpdateDeadlockWall(surfer, d);
-                if (TryStartDeadlockMantle(surfer, d, wish, dt)) StepDeadlockMantle(s, d, true, dt);
+                if (s.hitstunTicks <= 0) {
+                    UpdateDeadlockWall(surfer, d);
+                    if (TryStartDeadlockMantle(surfer, d, wish, dt)) StepDeadlockMantle(s, d, true, dt);
+                }
             } else if (s.moveType == MoveType.Walk) {
                 StepDeadlockMantle(s, d, false, dt);
             }

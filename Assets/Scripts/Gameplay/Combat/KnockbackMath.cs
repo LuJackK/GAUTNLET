@@ -36,6 +36,21 @@ namespace Fragsurf.Combat {
             return Lifted(Quaternion.Euler(0f, yaw, 0f) * Vector3.forward, upAngle);
         }
 
+        // Hitstun for a launch of this speed (m/s): nothing up to startSpeed, then secondsPerSpeed
+        // for every m/s above it, never more than maxSeconds.
+        public static float HitstunSeconds(float launchSpeed, float startSpeed, float secondsPerSpeed, float maxSeconds) {
+            float seconds = (Mathf.Max(0f, launchSpeed) - startSpeed) * Mathf.Max(0f, secondsPerSpeed);
+            return Mathf.Clamp(seconds, 0f, Mathf.Max(0f, maxSeconds));
+        }
+
+        // Seconds as whole ticks of tickDelta, rounded to the nearest. The simulation counts
+        // hitstun in ticks, so every peer ends it on the same tick.
+        public static int SecondsToTicks(float seconds, float tickDelta) {
+            if (seconds <= 0f || tickDelta <= 0f)
+                return 0;
+            return Mathf.Max(0, Mathf.RoundToInt(seconds / tickDelta));
+        }
+
         // The percentage after a hit that adds `add`. Clamped to 0..MaxPercent.
         public static float AddPercent(float current, float add) {
             return Mathf.Clamp(current + Mathf.Max(0f, add), 0f, MaxPercent);

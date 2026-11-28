@@ -194,7 +194,10 @@ namespace Fragsurf.Movement {
                 ParryBreakTimer = (state != null) ? state.parryBreakTimer : 0f,
                 ShieldCharges = (state != null) ? state.shieldCharges : 0,
                 ShieldTimer = (state != null) ? state.shieldTimer : 0f,
-                JetpackFuel = (state != null) ? state.jetpackFuel : 0f
+                JetpackFuel = (state != null) ? state.jetpackFuel : 0f,
+                HitstunTicks = (state != null) ? state.hitstunTicks : 0,
+                HitstunBufferedPresses = (state != null) ? state.hitstunBufferedPresses : 0,
+                HitstunHeldLock = (state != null) ? state.hitstunHeldLock : 0
             };
 
             NetcodeTraceRecorder.Record(_owner, "snapshotBuilt", frame, state, data.LastInput, true, sourceTick: frame);
@@ -388,6 +391,9 @@ namespace Fragsurf.Movement {
             state.shieldCharges = reconcileData.ShieldCharges;
             state.shieldTimer = reconcileData.ShieldTimer;
             state.jetpackFuel = reconcileData.JetpackFuel;
+            state.hitstunTicks = reconcileData.HitstunTicks;
+            state.hitstunBufferedPresses = reconcileData.HitstunBufferedPresses;
+            state.hitstunHeldLock = reconcileData.HitstunHeldLock;
 
             return state;
         }

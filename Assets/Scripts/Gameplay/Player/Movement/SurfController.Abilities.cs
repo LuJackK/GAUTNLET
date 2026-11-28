@@ -78,6 +78,21 @@ namespace Fragsurf.Movement {
             return Mathf.Lerp(1f, Mathf.Clamp01(falloff), distance / radius);
         }
 
+        // The movement half of the hitstun cancel rule (SurfCharacter.CancelForHitstun): a dash,
+        // slide or mantle ends, the jetpack stops (fuel already burned stays burned) and the
+        // last wall is forgotten. Cooldowns are not touched; they keep running.
+        internal static void EndMovementForHitstun(MoveData s) {
+            LeaveSlide(s);
+            s.dashSlideTimer = s.slideGraceTimer = 0f;
+            s.isDashing = s.airDashing = false;
+            s.dashTimer = 0f;
+            s.canDashJump = false;
+            s.mantling = s.mantleJumpBuffered = false;
+            s.mantlePushTimer = 0f;
+            s.wallNormal = Vector3.zero;
+            s.jetpackTimer = 0f;
+        }
+
         // Adds a push from outside the movement rules. A dash or slide would overwrite it, so both
         // end, and an upward push leaves the ground.
         internal static void ApplyImpulse(MoveData s, Vector3 impulse) {

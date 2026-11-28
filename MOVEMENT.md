@@ -10,6 +10,7 @@ All in `Assets/Scripts/Gameplay/Player/Movement/`.
 |---|---|
 | `SurfCharacter.cs` | The component. `SimulationTick` is the entry point: input, parry and melee state, crouch, movement, melee hits. Also startup, respawn and loading a saved state |
 | `SurfCharacter.Melee.cs` | The heavy melee and parry state machines, and the melee hit queries the host resolves |
+| `SurfCharacter.Hitstun.cs` | Knockback-mode hitstun: what the rules see of the input, the cancel rule, the recovery buffer, and `ReceiveLaunch` (host) |
 | `SurfCharacter.Presentation.cs` | `Update`: applies the simulated state to the transforms, view height and renderer |
 | `SurfCharacter.Standalone.cs` | Stepping the simulation when no network session is running (offline play) |
 | `SurfController.Deadlock.cs` | `ProcessMovement`, the movement tick: timers, dash, jumps, ground and air movement, slides |
@@ -22,11 +23,11 @@ All in `Assets/Scripts/Gameplay/Player/Movement/`.
 
 ## What a tick does
 
-`SimulationTick` clears the one-frame event flags, applies the input, updates parry and melee state, resolves crouch stance, and calls `ProcessMovement`:
+`SimulationTick` clears the one-frame event flags, applies the input (during hitstun only its look angles; see "Hitstun"), updates parry and melee state, resolves crouch stance, and calls `ProcessMovement`:
 
 1. Advance timers and stamina.
 2. Find ground; refresh the late-jump window.
-3. Walking: wall detection and mantle (with `mantleRequiresJump`, as on the player prefab, only while jump is held, and that press does not also jump), then dash, then jumps (dash-jump, ground or late jump, wall jump, air jump), then ground movement (slide or friction and acceleration) or air movement.
+3. Walking: wall detection and mantle (not during hitstun; with `mantleRequiresJump`, as on the player prefab, only while jump is held, and that press does not also jump), then dash, then jumps (dash-jump, ground or late jump, wall jump, air jump), then ground movement (slide or friction and acceleration) or air movement.
 4. Heavy melee replaces step 3: no dash or slide; a charge brakes on the ground and carries its momentum in the air (`heavyMeleeChargeAirDrag`), recovery drags on the ground, and a charge ignores movement input and the camera, so the momentum it started with carries. In recovery, input accelerates the character at `heavyMeleeSteerAcceleration` without adding speed beyond the larger of the carried speed and `heavyMeleeMoveSpeed`. The lunge keeps its speed and turns toward the look yaw at `heavyMeleeTurnRate`; the camera is never limited. An airborne charge hovers: gravity is off and vertical speed eases toward `heavyMeleeChargeSinkSpeed`.
 5. Gravity, speed cap, then move and collide.
 
@@ -70,7 +71,7 @@ How they fit the simulation:
 
 ## Knockback
 
-The first step toward the platform fighter in `docs/GAME_DIRECTION.md`: hits add a damage percentage, and the higher it is, the further hits launch. There is no hitstun and no blast zone yet.
+The first step toward the platform fighter in `docs/GAME_DIRECTION.md`: hits add a damage percentage, and the higher it is, the further hits launch. A launch takes control away for a while (hitstun). There is no blast zone yet.
 
 The switch is Movement Config > Combat > `mode` (`CombatConfig` in `MovementConfig.cs`). `Health` is the original game and the code default, so tests are unchanged. `Knockback` is set on `Player.prefab`. In Knockback mode health is not used and a hit never respawns anyone.
 
@@ -80,7 +81,7 @@ How a hit becomes a launch, all on the host:
 2. `NetworkedCharacter.PlayerHurtboxComponent_OnTakeHit` runs the usual checks: friendly fire, parry, shield. A team-mate's hit, a shield or a parry stops the whole hit: no percentage, no launch.
 3. `ApplyKnockbackHitServer` adds the hit's `percent` to the target's percentage, then launches with the new value: `KnockbackMath.Launch(percent, launchBase, launchScaling, direction, weight) × launchScale`, which is `(launchBase + percent × launchScaling) / weight` m/s along the direction.
 4. A parry throws the attacker instead, through the same function: away from the player who parried, tilted up by `combat.parryReflectAngle`, times `combat.parryReflectMultiplier`.
-5. The launch goes through `SurfCharacter.ApplyKnockback` with `replaceVelocity`: it replaces the target's whole velocity rather than adding to it, so the same hit at the same percentage always sends them the same way, whether they were running into it or away. It ends a dash or slide and leaves the ground like any push. After that, ordinary movement (gravity, air drag, the speed cap, collision) carries them.
+5. The launch goes through `SurfCharacter.ReceiveLaunch`, which ends what the player was doing and starts hitstun (see "Hitstun" below), then `ApplyKnockback` with `replaceVelocity`: it replaces the target's whole velocity rather than adding to it, so the same hit at the same percentage always sends them the same way, whether they were running into it or away. It ends a dash or slide and leaves the ground like any push. After that, ordinary movement (gravity, air drag, the speed cap, collision) carries them.
 
 Where the values live:
 
@@ -99,13 +100,62 @@ The charge punch's charge is not kept in `MoveData` once the lunge starts. The h
 
 Shown by `PlayerHealthBillboard` (the name heats from white through yellow, orange and red to dark red at `fullHeatPercent`, with the number next to it, and the player's own colour moves to a marker in front) and by `StaminaUI` (the local player's exact percentage where the health bar was). In Health mode both are as before.
 
-Not done yet: hitstun, so a launched player can act at once, and an active melee lunge or charge hover keeps steering their velocity; blast zones and ring-outs.
+Not done yet: blast zones and ring-outs; any influence over the flight during hitstun; a bounce or "tech" on hitting a wall or floor while launched.
+
+### Hitstun
+
+A launch takes control away for a time that grows with the launch's speed. It is in `SurfCharacter.Hitstun.cs`. Health mode never has hitstun, and `combat.hitstunEnabled` off goes back to launches with no hitstun and no cancel.
+
+State, all in `MoveData` and the reconcile payload:
+
+| Field | What |
+|---|---|
+| `hitstunTicks` | Ticks of no control left. Set only by the host |
+| `hitstunBufferedPresses` | Jump, dash, rocket and melee presses kept for the first tick after hitstun (button bits) |
+| `hitstunHeldLock` | Jump, melee and slam buttons held when hitstun took control, which count as released until they really are (button bits) |
+
+Length: `seconds = clamp((speed - hitstunStartSpeed) × hitstunSecondsPerSpeed, 0, hitstunMaxSeconds)` (`KnockbackMath.HitstunSeconds`), rounded to whole ticks (`KnockbackMath.SecondsToTicks`). The defaults are 5 m/s, 0.025 s per m/s and 1.2 s. A punch at 0% (7 m/s) gives 0.05 s, at 100% (25 m/s) 0.5 s, at 150% (34 m/s) about 0.73 s; the cap is reached at 53 m/s. A rocket at 100% gives about 0.45 s. All values are in `movementConfig.combat`.
+
+How it runs:
+
+- The host sets it in `NetworkedCharacter.LaunchServer`, through `SurfCharacter.ReceiveLaunch`, in the same state change as the launch. Hits and the gym's test pads both get it. It is never predicted; the owner gets it from the next reconcile, with the launch.
+- It ends on a fixed tick, whatever the speed. One tick is used at the end of every tick that started in hitstun. A launch that lands during the player's own tick (a parry reflect, a trade) does not use a tick that tick.
+- A hit during hitstun keeps the longer of what is left and the new hit's length. When it makes it longer, presses kept for the recovery buffer are dropped.
+- No control: the rules see only the look angles of the input (`ResolveControlInput`). Movement input, jump, dash, slide, crouch, melee, slam, rocket, parry and jetpack do nothing. The camera still turns. `lastInput` keeps the raw input, since it seeds the prediction of the next tick.
+- Wall detection does not run at all, so there is no wall jump and no mantle. This keeps the most fragile code for determinism (`SurfController.DeadlockWalls.cs`) out of high-speed flights.
+- Gravity, air drag, ground friction and collision carry the player as normal. On the ground the ordinary friction rules apply, with no input.
+- Every cooldown keeps ticking: melee, parry, dash, rocket, stamina regeneration.
+- The first-person camera stays steady.
+
+The cancel rule (`SurfCharacter.CancelForHitstun`, one function) ends whatever the player was doing when a launch lands:
+
+| Doing | Result |
+|---|---|
+| Punch or charge punch charging (hover), or holding before the charge | Cancelled; the cooldown is refunded, as if never used |
+| Punch lunging, or in recovery | Cancelled, hitbox off; the cooldown runs |
+| Slam charging | Cancelled; refunded |
+| Slam diving, or in recovery | Cancelled; the slam's cooldown runs |
+| Dash, slide, mantle | End; their cooldowns keep running |
+| Jetpack | Stops for the rest of this airtime; fuel already burned stays burned |
+| Parry window | Closes (a hit into an open parry is parried, so this only happens with a test pad) |
+| Rocket in flight | Nothing: it keeps flying and can still hit |
+| Last wall seen | Forgotten |
+
+The cancel runs on every Knockback-mode launch, even one too weak for any hitstun, so a lunge or a charge hover never steers a launch.
+
+Recovery buffer: a press of jump, dash, rocket or melee in the last `recoveryBufferSeconds` (0.1 s, rounded to ticks) of hitstun is kept and acted on the first tick after it, once. Presses earlier in hitstun are dropped. A button held through hitstun starts nothing: a held jump does not jump (with `autoBhop`) and a held melee does not charge until it is pressed again, or was pressed inside the buffer. A kept melee press counts as that fresh press; the punch then charges as usual while the button stays down.
+
+Trades: two players whose punches hit each other on the same host tick both land. The host simulates players one after the other, so the first punch to resolve would cancel the second player's lunge before its hit query ran. Instead, when a launch lands on a player whose punch is lunging and has not hit, `ReceiveLaunch` runs that punch's hit query first (`ResolveTradeHit`), then cancels it. Both players are launched and stunned whichever the host runs first. A punch that has already hit does not query again, so this cannot loop.
+
+Shown by `StaminaUI` (STUNNED under the percentage, with a bar that empties), `PlayerHealthBillboard` (STUNNED flashing over the name of other players, from the state this peer shows for them) and `KnockbackTestPanel` (the hitstun of each launch).
+
+Determinism: hitstun adds no physics queries and turns some off. It still changes what happens after a launch, so a paired LAN capture of launched players hitting walls, floors and each other, through `trace_report.py --gate`, is needed before it counts as safe.
 
 ### Testing launches in the gym
 
 The gym (`Assets/Scenes/Dev/BlockoutGym.unity`) has a KNOCKBACK station: a row of pads at the west end of an open lane, with distance lines every 5 m measured from the pads. Each pad (`KnockbackTestPad`) launches whoever steps on it down the lane with a real attack's values from their own config (punch at 0, 50, 100 and 150%, a full-charge punch, rocket and slam at 100%), through the same host path as a hit (`NetworkedCharacter.TestLaunchServer`), and leaves their percentage at the pad's value. The rocket and slam pads use the real launch strength, but a fixed 45 degree direction instead of the blast's geometry.
 
-`KnockbackTestPanel` (top right, only in a scene with the station) measures every launch of the local player, a pad or a real hit: launch speed and percentage, highest point above the start, level distance from the start and time until landing, for the last six. On a host, `[` and `]` lower and raise your percentage by 10 and `\` resets it, so a real punch from a second player can be felt at any percentage. To change the pads, edit `KnockbackPads` in `BlockoutKit` and run **GAUNTLET > Blockout > Add Knockback Station To Open Scene** (or `-executeMethod BlockoutKit.AddKnockbackStationToGymBatch`).
+`KnockbackTestPanel` (top right, only in a scene with the station) measures every launch of the local player, a pad or a real hit: launch speed, percentage and hitstun, highest point above the start, level distance from the start and time until landing, for the last six. On a host, `[` and `]` lower and raise your percentage by 10 and `\` resets it, so a real punch from a second player can be felt at any percentage. To change the pads, edit `KnockbackPads` in `BlockoutKit` and run **GAUNTLET > Blockout > Add Knockback Station To Open Scene** (or `-executeMethod BlockoutKit.AddKnockbackStationToGymBatch`).
 
 ## Tuning for feel
 

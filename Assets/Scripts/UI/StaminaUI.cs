@@ -42,6 +42,8 @@ public class StaminaUI : MonoBehaviour
     public Color backgroundColor = new Color(0f, 0f, 0f, 0.45f);
     [Tooltip("Knockback mode: size of the damage percentage, which replaces the health bar.")]
     public float damagePercentFontSize = 64f;
+    [Tooltip("Knockback mode: colour of the STUNNED readout under the percentage.")]
+    public Color hitstunColor = new Color(1f, 0.82f, 0.25f, 1f);
 
     private readonly List<Image> _healthImages = new List<Image>();
     private readonly List<Image> _separatorImages = new List<Image>();
@@ -54,6 +56,9 @@ public class StaminaUI : MonoBehaviour
     private Image _parryCooldownFillImage;
     private Image _meleeCooldownFillImage;
     private TextMeshProUGUI _damagePercentText;
+    private TextMeshProUGUI _hitstunText;
+    // The most hitstun ticks seen since the last time the player was free, for the bar's length.
+    private int _hitstunLongest;
     private static Sprite _cooldownCircleSprite;
     private static Sprite _cooldownRingSprite;
 
@@ -121,6 +126,44 @@ public class StaminaUI : MonoBehaviour
         float percent = networkedPlayer.DamagePercent;
         _damagePercentText.text = DamageHeat.Format(percent);
         _damagePercentText.color = DamageHeat.Evaluate(percent, player.movementConfig.combat.fullHeatPercent);
+        UpdateHitstunText();
+    }
+
+    // Knockback mode: STUNNED under the percentage while hitstun lasts, from the local player's
+    // own (predicted and reconciled) state, with a bar that empties as it runs out.
+    private void UpdateHitstunText()
+    {
+        bool stunned = player.InHitstun;
+        if (!stunned)
+            _hitstunLongest = 0;
+        if (_hitstunText == null) {
+            if (!stunned)
+                return;
+            _hitstunText = MenuUi.CreateChildText(_damagePercentText.transform.parent, "Hitstun", damagePercentFontSize * 0.4f, TextAlignmentOptions.TopLeft, 0f);
+            RectTransform rect = _hitstunText.rectTransform;
+            rect.anchorMin = new Vector2(0f, 0f);
+            rect.anchorMax = new Vector2(1f, 0f);
+            rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = new Vector2(0f, damagePercentFontSize * 0.6f);
+            _hitstunText.enableAutoSizing = false;
+            _hitstunText.textWrappingMode = TextWrappingModes.NoWrap;
+            _hitstunText.fontStyle = FontStyles.Bold;
+            _hitstunText.outlineWidth = 0.2f;
+            _hitstunText.outlineColor = new Color32(0, 0, 0, 255);
+            _hitstunText.color = hitstunColor;
+        }
+
+        if (_hitstunText.gameObject.activeSelf != stunned)
+            _hitstunText.gameObject.SetActive(stunned);
+        if (!stunned)
+            return;
+
+        int ticks = player.moveData.hitstunTicks;
+        if (ticks > _hitstunLongest || _hitstunLongest <= 0)
+            _hitstunLongest = ticks;
+        int bars = Mathf.Clamp(Mathf.CeilToInt(10f * ticks / Mathf.Max(1, _hitstunLongest)), 0, 10);
+        _hitstunText.text = "STUNNED  " + new string('|', bars);
     }
 
     void RebuildBars()

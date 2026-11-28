@@ -189,7 +189,7 @@ namespace Fragsurf.Movement {
             SlamConfig slam = movementConfig.experimental.slam;
             bool isSlam = state.meleeKind == MoveData.MeleeKind.Slam;
             if (state.moveType == MoveType.Walk) {
-                if (slam.enabled && state.lastInput.HasButton(InputFrame.BTN_SLAM) && state.meleeCooldownTimer <= 0f) {
+                if (slam.enabled && _control.HasButton(InputFrame.BTN_SLAM) && state.meleeCooldownTimer <= 0f) {
                     BeginSlamCharge(ref state);
                 } else if (state.wishMelee && state.meleeCooldownTimer <= 0f) {
                     // Track how long the melee button has been held
@@ -214,7 +214,7 @@ namespace Fragsurf.Movement {
                         state.meleeMinChargeReachedThisFrame = true;
                     }
 
-                    bool releasedEarly = isSlam ? !state.lastInput.HasButton(InputFrame.BTN_SLAM) : !state.wishMelee;
+                    bool releasedEarly = isSlam ? !_control.HasButton(InputFrame.BTN_SLAM) : !state.wishMelee;
                     bool reachedFullCharge = state.meleeTimer >= chargeTime;
                     bool reachedMinCharge = state.meleeTimer >= minCharge;
 

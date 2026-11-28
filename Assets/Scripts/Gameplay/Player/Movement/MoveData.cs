@@ -162,6 +162,14 @@ namespace Fragsurf.Movement {
         // Seconds of jetpack thrust left from pickups (JetpackConfig.requiresFuel).
         public float jetpackFuel = 0f;
 
+        // Hitstun (Knockback mode; SurfCharacter.Hitstun.cs). Ticks of no control left, set only by
+        // the host when a launch lands. Presses of InputFrame.HitstunBufferButtons in the last
+        // recoveryBufferSeconds of it, acted on the first tick after it ends. Buttons held when
+        // hitstun took control (jump, melee, slam), which count as released until they really are.
+        public int hitstunTicks = 0;
+        public int hitstunBufferedPresses = 0;
+        public int hitstunHeldLock = 0;
+
         // One-frame events for animation/VFX
         public bool dashStartedThisFrame = false;
         public bool doubleJumpedThisFrame = false;

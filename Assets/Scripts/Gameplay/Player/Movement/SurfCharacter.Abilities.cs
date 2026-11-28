@@ -80,7 +80,7 @@ namespace Fragsurf.Movement {
             }
 
             bool authoritative = allowGameplaySideEffects && ShouldApplyAuthoritativeMeleeSideEffects();
-            bool pressed = state.lastInput.IsJustPressed(InputFrame.BTN_ROCKET);
+            bool pressed = _control.IsJustPressed(InputFrame.BTN_ROCKET);
 
             if (!state.rocketActive) {
                 if (pressed && state.rocketCooldownTimer <= 0f && state.moveType == MoveType.Walk && !state.mantling) {

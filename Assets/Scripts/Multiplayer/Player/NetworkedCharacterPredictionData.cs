@@ -121,6 +121,10 @@ namespace Fragsurf.Movement {
         public int ShieldCharges;
         public float ShieldTimer;
         public float JetpackFuel;
+        // Hitstun (Knockback mode).
+        public int HitstunTicks;
+        public int HitstunBufferedPresses;
+        public int HitstunHeldLock;
         private uint _tick;
 
         public NetworkedCharacterReconcileData(int frame) {

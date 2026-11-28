@@ -26,6 +26,10 @@ namespace Fragsurf.Movement {
         // Experimental abilities.
         public const byte BTN_ROCKET = 1 << 5;
         public const byte BTN_SLAM   = 1 << 6;
+        // Hitstun: the presses kept for the first tick after it (recovery buffer), and the held
+        // buttons that start something by being held, which must be pressed again after it.
+        public const byte HitstunBufferButtons = BTN_JUMP | BTN_DASH | BTN_ROCKET | BTN_MELEE;
+        public const byte HitstunHeldButtons = BTN_JUMP | BTN_MELEE | BTN_SLAM;
 
         public bool HasButton(byte btn)    => (buttons & btn) != 0;
         public bool IsJustPressed(byte btn)=> (justPressed & btn) != 0;
