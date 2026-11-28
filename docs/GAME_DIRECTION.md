@@ -217,11 +217,10 @@ This runs alongside the gameplay work below, not after it:
 - Knockback curve, hitstun length and how it scales; how much (if any) control during hitstun.
 - What a launched player does on hitting a wall or floor.
 - Drop-through platforms: possible, and with what input?
-- Camera during hitstun in first person.
 - How far the name colour can carry damage, versus also showing a number.
 - Rocket fist: fixed charge stat or loadout choice; replaces the rocket or not; can others interact with a landed fist.
 - How augments are earned and whether they are public.
 - Friendly knockback with friendly fire off.
 - Number of rounds in a match and how a match is won (most rounds, first to N).
 - Whether the browser build is good enough for real playtests, or only for casual ones (decided by the WebGL spike).
-- Server region(s) for the first remote playtests.
+- Server region for the first remote playtests.
