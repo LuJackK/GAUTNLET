@@ -10,7 +10,7 @@ Status: December 2026. The plan for getting from today's code to round-based 3-s
 | B | Random maps | Merged into `main`. **Not compiled or tested yet** |
 | E | Lobby and discovery hardening | Merged into `main`. **Not compiled or tested yet** |
 | 0 | Verify A, B and E in Unity | **Next.** Needs a machine with Unity 6000.3.2f1 |
-| C | Round flow | Not started. Needs 0, and answers to the open questions below |
+| C | Round flow | Rules model done (`RoundLedger`, `RoundSettings`, `RoundRules`; tested under dotnet, not in Unity). Wiring not started: needs 0, and answers to the open questions below |
 | D | Match HUD and spectating | Not started. Needs C |
 | F | Internet server list | Not started, optional, independent |
 
@@ -103,6 +103,58 @@ Needs 0 done and the open questions answered.
 - Tests: win detection in free-for-all and teams, ties, everyone leaving, owner leaving, map change between rounds.
 - Show rounds and stocks in the discovery reply (`LanServerInfo`, bump `LanDiscovery.Protocol`).
 
+### C1. The rules model (done)
+
+`Assets/Scripts/Multiplayer/Match/RoundRules.cs` and `RoundLedger.cs`, tested by `Assets/Tests/ReplayHarness/RoundRulesTests.cs` (23 tests). Plain C# with no Unity or FishNet, like `StockLedger`. Compiled and run under dotnet only (a scratch NUnit project that compiles `LobbyTypes.cs`, `MatchTypes.cs`, `StockLedger.cs` and the new files against a one-line `IBroadcast` stand-in); not yet in Unity.
+
+- `RoundSettings`: `winRule` (`FirstTo` or `BestOf`), `rounds` (the N, 1 to 99), `stocks`, `tieRule` (`Draw`: no point, the round counts as played; `Replay`: same round again), `mapPolicy` (`RepeatSpecific` or `AlwaysRepick`), `countdownTicks`, `roundOverTicks`, `resultsTicks`. `Default(tickRate)`: first to 2, 3 stocks, draw, Specific repeats, 3 s / 4 s / 6 s. `Sanitized()` like `LobbySettings`. These are placeholders until the open questions are answered.
+- `RoundLedger` (server): phases `Countdown → Fighting → RoundOver → Intermission → Countdown …` or `→ MatchOver`, all in server ticks. A side is a player (free-for-all) or a team. A round is contested when two or more sides are present as the fight starts; it ends when one side or none is alive (none: a tie between the sides alive on the previous update). Best of N ends as soon as the leader cannot be caught, and goes to sudden death if the top is shared after N. An uncontested round (one player, one team, or an empty server) never ends: the lone side plays on, and the round restarts from its countdown when a second side arrives or the lone side is out. A free-for-all leaver keeps their wins on the board but cannot win; a reused client id starts from zero. Team wins survive any member leaving. Everyone leaving ends the match with no winner (a match nobody has joined yet waits).
+- `RoundRules.NextMap(settings, mode, specificMap, lastMap, pick)`: Specific with `RepeatSpecific` repeats; otherwise `pick(mode, lastMap)` (Specific re-picks as Random), falling back to the last map when the picker finds nothing.
+
+### C2. Wiring plan (next)
+
+A server `RoundController` (in `Match/`, created next to `MatchState` by `GameSession.EnsureNetworkManager`) owns a `RoundLedger` and is the only thing that calls it.
+
+**Events in:**
+
+| Source | Call |
+|---|---|
+| `Lobby.PlaySceneReady` for the first map of a match (`ServerStartMatch`, or `ServerBeginMatch` on a no-lobby server or direct play) | `StartMatch(settings, Lobby.Settings.teamCount, tick)`, then `AddPlayer` for each `LobbyRoster` player |
+| `Lobby.PlaySceneReady` for a later round's map | `BeginCountdown(tick)` |
+| Roster join / leave during the match (`Lobby`'s connection handlers) | `AddPlayer(clientId, team)` / `RemovePlayer(clientId)` |
+| Every server tick (`TimeManager.OnPostTick`, after characters simulate and `CheckBlastZoneServer` has run) | `Update(tick, alive)`, `alive` from `MatchState.GetAlivePlayers` (free-for-all) or `GetAliveTeams` (teams). Updating every tick, not only on `PlayerEliminatedServer`, is what makes "out on the same tick" a tie |
+| `PlaySceneLeaving` to the hub, session end | `Stop()` |
+
+**Events out:**
+
+| `RoundEvent` | Server does |
+|---|---|
+| `FightStarted` | Lift the countdown freeze (below) |
+| `RoundRestarted`, `ReplayRound` | `MatchState.ServerResetStocks()` (same scene), then for `ReplayRound` `BeginCountdown(tick)` |
+| `RoundWon`, `RoundDrawn` | Nothing beyond the broadcast; characters stay where they are for the pause |
+| `NextRound` | `map = RoundRules.NextMap(settings, Lobby.Settings.mapMode, Lobby.Settings.map, Lobby.LastMap, (mode, prev) => Lobby.ServerPickNextMap(prev, mode))`, then `Lobby.ServerChangeMap(map)`. Its `PlaySceneReady` calls `BeginCountdown`. The same map again is a full reload too: simpler than a second path, and it resets the stage |
+| `MatchWon`, `MatchAbandoned` | Nothing beyond the broadcast (results screen) |
+| `ResultsOver` | With a hub: `Lobby.ServerReturnToLobby()`. Without (no-lobby dedicated server, direct play): restart: `NextMap`, `ServerChangeMap`, `StartMatch` on its `PlaySceneReady` |
+
+**What `Lobby` and `MatchState` need:**
+
+- `Lobby.ServerChangeMap(string map)`: InMatch to InMatch. Generalise `LoadPlayScene(map, toMatch: true)` so it accepts InMatch, keeping `PlaySceneLeaving` (despawn everyone) and `PlaySceneReady` (respawn) around it, setting `LastMap`/`CurrentMap`, and keeping E's "emptied `-lobby` server returns to the hub" check after it.
+- `Lobby.ServerPickNextMap(previous, MapMode mode)`: an overload that picks with a given mode, so Specific with `AlwaysRepick` can pick as Random.
+- `LobbySettings` gains `stocks`, `rounds`, `roundWinRule`, `roundTieRule`, `roundMapPolicy` (owner-editable, sanitized through `RoundSettings.Sanitized`); the phase lengths stay seconds in code (`RoundSettings.Default(tickRate)`) until someone wants them editable. `MatchState.StartingStocks` reads `stocks`. Server arguments `-stocks`, `-rounds`, `-bestof`. Bump `NetProtocol.Version`.
+- Remove A's safety net in `MatchState` (a disconnect leaving nobody alive starts a new round): the uncontested-round restart and `MatchAbandoned` replace it.
+- `MatchState` must not start its own round on a scene change while `RoundController` runs a match, or the two would reset stocks twice; let `RoundController` call `ServerResetStocks` on the new scene instead, or keep MatchState's automatic reset and drop the explicit one. Decide when wiring.
+
+**Round-state broadcast:** `RoundStateBroadcast { phase, round, roundsPlayed, phaseStartTick, phaseEndTick, lastOutcome, lastWinner, lastTied[], matchWinner, teams, scores: RoundScore[], settings: RoundSettings }`, sent by the server on every event and to each joiner, like `MatchStateBroadcast`. Ticks, not seconds, so every client counts down against its own `TimeManager.Tick` and the HUD (D) shows the same number on every screen.
+
+**Countdown freeze:** characters must not move during `Countdown`, and host and client must agree on that every tick, or each round start costs every player a correction. Two ways, both deterministic:
+
+1. Spawn at countdown end: during `Countdown` nobody has a character (`MatchState.MaySpawn` is false while the round phase is Countdown), and `FightStarted` calls `PlayerSpawnService.ServerSpawnMissing()`. Simplest, no `MoveData` change; players watch the countdown from a fixed or spectator camera (D).
+2. Spawn at countdown start, frozen until a start tick: the server sends `fightStartTick` (= `PhaseEndTick`) in the broadcast and in the spawn, the simulation reads it from `MoveData` (a new field: reconcile payload, serializer, trace state, protocol bump) and ignores movement input before that tick. Players see the map from their own character during the countdown.
+
+Never a client-only input gate: the host would still simulate the player's real input during the countdown, and the client would be corrected at every round start. Recommendation: (1) first, since it needs no simulation change; (2) when D wants players on the stage during the countdown.
+
+**Tests for the wiring:** a play-mode test on the gym with two hosted players (or a driven `RoundController` with fake alive lists): a round won on ring-outs, a map change between rounds, `ResultsOver` returning to the hub, everyone leaving mid-round, the owner leaving mid-match.
+
 ## D. Match HUD and spectating
 
 Needs C.
@@ -123,3 +175,4 @@ LAN discovery does not cross the internet. A small HTTP heartbeat service in `To
 - Countdown length and round-end pause length.
 - What a late joiner does in a round-based match: watch until the next round (A's current rule after a first lost stock), or join at once.
 - Whether Specific map mode repeats the same map every round, or rounds always pick from Random or the pool.
+- Rules C1 chose that are easy to change (`RoundLedger`): a tie is a draw that scores nothing (or a replay); best of N with a shared top goes to sudden death; a free-for-all leaver cannot win the match; a lone player or team plays on with no round end instead of winning by forfeit.
