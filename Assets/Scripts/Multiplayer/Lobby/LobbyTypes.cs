@@ -116,8 +116,21 @@ namespace GAUNTLET.Networking
             return team >= 0 && team < TeamNames.Length ? TeamNames[team] : "No team";
         }
 
+        /// <summary>
+        /// A name as everyone is shown it: trimmed, at most <see cref="MaxNameLength"/> long, with
+        /// no control characters and no angle brackets. Names come from other players' machines
+        /// and are drawn as rich text, so a tag in one could resize or hide everyone's roster.
+        /// </summary>
         public static string CleanName(string name, string fallback)
         {
+            if (name != null && name.Length > 0)
+            {
+                var kept = new System.Text.StringBuilder(name.Length);
+                foreach (char c in name)
+                    if (!char.IsControl(c) && c != '<' && c != '>')
+                        kept.Append(c);
+                name = kept.ToString();
+            }
             name = name != null ? name.Trim() : string.Empty;
             if (name.Length == 0)
                 return fallback;

@@ -91,6 +91,16 @@ namespace Fragsurf.ReplayHarness {
         }
 
         [Test]
+        public void Names_LoseTagsAndControlCharacters() {
+            Assert.AreEqual("size=400Huge/size", LobbyRules.CleanName("<size=400>Huge</size>", "x"), "no rich text tags in a name");
+            Assert.AreEqual("AB", LobbyRules.CleanName("A\nB\t", "x"));
+            Assert.AreEqual("fallback", LobbyRules.CleanName("<>\n", "fallback"), "nothing left is no name");
+            Assert.AreEqual("Ana", LobbyRules.CleanName("  Ana  ", "x"));
+            Assert.AreEqual(LobbyRules.MaxNameLength, LobbyRules.CleanName(new string('a', 40), "x").Length);
+            Assert.AreEqual("bbold game", new LobbySettings { name = "<b>bold game" }.Sanitized().name, "the session's name too");
+        }
+
+        [Test]
         public void ServerOptions_ReadTheSessionRules() {
             DedicatedServerOptions options = DedicatedServerOptions.Parse(new[] {
                 "-server", "-name", "Friday", "-maxplayers", "16", "-teams", "2", "-friendlyfire", "-palette", "1", "-nodiscovery",
@@ -168,6 +178,7 @@ namespace Fragsurf.ReplayHarness {
             _advertiser.SetInfo(new LanServerInfo {
                 id = "test-server", name = "Friday night", map = Map, players = 3, maxPlayers = 8,
                 teamCount = 2, phase = (int)LobbyPhase.Lobby, port = 7799, protocol = LanDiscovery.Protocol,
+                hasPassword = true, build = "abc1234", netProtocol = NetProtocol.Version,
             });
 
             _browser = new LanBrowser(discoveryPort);
@@ -186,7 +197,26 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(8, found.maxPlayers);
             Assert.AreEqual(7799, found.port);
             Assert.AreEqual(LobbyPhase.Lobby, found.Phase);
+            Assert.IsTrue(found.hasPassword, "the list can mark a game that needs a password");
+            Assert.AreEqual("abc1234", found.build);
+            Assert.AreEqual(NetProtocol.Version, found.netProtocol);
             Assert.IsFalse(string.IsNullOrEmpty(found.address), "the browser records where the answer came from");
+
+            // The host clears the password: the list follows.
+            _advertiser.SetInfo(new LanServerInfo {
+                id = "test-server", name = "Friday night", map = Map, players = 3, maxPlayers = 8,
+                teamCount = 2, phase = (int)LobbyPhase.Lobby, port = 7799, protocol = LanDiscovery.Protocol,
+                hasPassword = false, build = "abc1234", netProtocol = NetProtocol.Version,
+            });
+            bool changed = false;
+            for (int frame = 0; frame < 300 && !changed; frame++) {
+                if (frame % 30 == 0)
+                    _browser.Query();
+                yield return null;
+                changed = _browser.Poll(Time.realtimeSinceStartup);
+            }
+            Assert.IsTrue(changed, "a changed answer counts as a change");
+            Assert.IsFalse(_browser.Servers[0].hasPassword);
 
             _advertiser.Dispose();
             _advertiser = null;
@@ -194,6 +224,49 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(0, _browser.Servers.Count);
         }
 
+
+        [Test]
+        public void Discovery_SaysWhichGamesThisBuildCanJoin() {
+            var server = new LanServerInfo { build = "abc1234", netProtocol = NetProtocol.Version, players = 2, maxPlayers = 8 };
+            Assert.IsNull(server.VersionProblem("abc1234", NetProtocol.Version));
+            StringAssert.Contains("abc1234", server.VersionProblem("def5678", NetProtocol.Version), "another build is named");
+            Assert.IsNull(server.VersionProblem("editor", NetProtocol.Version), "the editor joins any build of its protocol");
+            StringAssert.Contains("protocol", server.VersionProblem("editor", NetProtocol.Version + 1));
+            Assert.IsNull(new LanServerInfo().VersionProblem("def5678", NetProtocol.Version), "no build in the answer: the login check decides");
+
+            Assert.IsFalse(server.IsFull);
+            server.players = 8;
+            Assert.IsTrue(server.IsFull);
+            Assert.IsFalse(new LanServerInfo().IsFull, "an answer with no limit is not a full game");
+        }
+
+        ///// Joining /////
+
+        [UnityTest]
+        public IEnumerator Join_CancelStopsAnAttemptStillConnectingAndTheGamePortComesBack() {
+            NetworkManager manager = GameSession.EnsureNetworkManager();
+            Assert.NotNull(manager);
+            FishNet.Transporting.Transport transport = manager.TransportManager.Transport;
+
+            // Nobody listens there, so the attempt stays in Connecting until it is cancelled.
+            ushort elsewhere = (ushort)FreeUdpPort();
+            GameSession.Join(manager, "127.0.0.1", elsewhere);
+            Assert.AreEqual(elsewhere, transport.GetPort(), "a join with a port uses it");
+            Assert.IsTrue(GameSession.ClientActive(manager), "the attempt is under way");
+
+            // The Connecting screen's Cancel.
+            GameSession.Leave(manager);
+            for (int frame = 0; frame < 300 && GameSession.ClientActive(manager); frame++)
+                yield return null;
+            Assert.IsFalse(GameSession.ClientActive(manager), "Cancel stops an attempt that has not connected yet");
+            Assert.IsFalse(manager.ClientManager.Started);
+            Assert.IsNull(JoinStatus.Describe(), "a cancelled join has nothing to explain");
+
+            // The next host, or a join by address alone, is on the game's own port again.
+            GameSession.UseDefaultPort(manager);
+            Assert.AreEqual(GameSession.PrefabPort, transport.GetPort());
+            Assert.AreNotEqual(elsewhere, transport.GetPort());
+        }
 
         ///// Ownership /////
 
@@ -361,6 +434,12 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(1, Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None).Length, "one character per player");
             Assert.AreEqual(Map, lobby.CurrentMap, "the map being played is known");
             Assert.AreEqual(Map, lobby.LastMap);
+
+            // Teams are fixed once the match runs, even for a request the screen would not send.
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored SetTeam from client"));
+            Assert.IsFalse(lobby.ServerHandleRequest(host.clientId, new LobbyRequestBroadcast { kind = LobbyRequestKind.SetTeam, value = 0 }));
+            lobby.TryGetLocalPlayer(out host);
+            Assert.AreEqual(1, host.team, "no team switch mid-match");
 
             lobby.RequestReturnToLobby();
             owned = null;

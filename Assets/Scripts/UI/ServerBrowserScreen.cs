@@ -26,6 +26,7 @@ namespace GAUNTLET.UI
         private RectTransform list;
         private TextMeshProUGUI status;
         private TMP_InputField addressField;
+        private TMP_InputField passwordField;
         private LanBrowser browser;
         private Action<string, ushort?> onJoin;
         private float nextQuery;
@@ -83,6 +84,7 @@ namespace GAUNTLET.UI
             onJoin = join;
             SingleEventSystemGuard.Ensure();
             root.SetActive(true);
+            passwordField.SetTextWithoutNotify(MainMenuExtras.SavedPassword);
             StopSearching();
             try
             {
@@ -136,17 +138,36 @@ namespace GAUNTLET.UI
             else
                 status.text = count == 1 ? "1 game found" : $"{count} games found";
 
+            bool anyLocked = false;
             for (int i = 0; i < count && i < MaxRows; i++)
             {
                 LanServerInfo server = browser.Servers[i];
-                string state = server.IsFull ? "full" : server.Phase == LobbyPhase.InMatch ? "in match" : "in lobby";
+                string version = server.VersionProblem(BuildIdentity.Id, NetProtocol.Version);
+                string state = version ?? (server.IsFull ? "full" : PhaseText(server.Phase));
                 string mode = LobbyRules.TeamsEnabled(server.teamCount) ? $"{server.teamCount} teams" : "free-for-all";
-                string text = $"{server.name}   ·   {server.map}   ·   {server.players}/{server.maxPlayers}   ·   {mode}   ·   {state}";
+                string text = (server.hasPassword ? "[password]  " : string.Empty) +
+                              $"{server.name}   ·   {server.map}   ·   {server.players}/{server.maxPlayers}   ·   {mode}   ·   {state}";
+                anyLocked |= server.hasPassword;
 
                 Button row = MenuUi.CreateButton(list, text, () => Join(server.address, (ushort)server.port), 48f);
-                row.interactable = !server.IsFull;
+                // Joining would only be refused: a full game, or another build.
+                row.interactable = !server.IsFull && version == null;
                 TMP_Text label = row.GetComponentInChildren<TMP_Text>();
                 label.alignment = TextAlignmentOptions.MidlineLeft;
+                // The text comes from whoever answered on the network.
+                label.richText = false;
+            }
+            if (anyLocked && count > 0)
+                status.text += "   ·   [password] games: type the password below first";
+        }
+
+        private static string PhaseText(LobbyPhase phase)
+        {
+            switch (phase)
+            {
+                case LobbyPhase.InMatch: return "in match";
+                case LobbyPhase.Loading: return "loading";
+                default: return "in lobby";
             }
         }
 
@@ -167,7 +188,7 @@ namespace GAUNTLET.UI
         {
             MenuUi.CreateCanvas(gameObject, short.MaxValue - 3);
             root = MenuUi.CreateOverlay(transform, "Root");
-            RectTransform panel = MenuUi.CreatePanel(root.transform, new Vector2(1180f, 800f));
+            RectTransform panel = MenuUi.CreatePanel(root.transform, new Vector2(1180f, 870f));
 
             MenuUi.CreateLabel(panel, "Join a game", 44f, 56f);
             status = MenuUi.CreateLabel(panel, string.Empty, 22f, 30f);
@@ -185,6 +206,12 @@ namespace GAUNTLET.UI
             LayoutElement connectLayout = connect.GetComponent<LayoutElement>();
             connectLayout.flexibleWidth = 0f;
             connectLayout.preferredWidth = 220f;
+
+            // The same remembered password as the main menu's field, which this screen covers.
+            RectTransform passwordRow = MenuUi.CreateRow(panel, "Password", 52f, 16f);
+            passwordField = MenuUi.CreateInputField(passwordRow, "Join password (for games marked [password])", 52f);
+            passwordField.contentType = TMP_InputField.ContentType.Password;
+            passwordField.onValueChanged.AddListener(text => MainMenuExtras.SavedPassword = text);
 
             RectTransform buttons = MenuUi.CreateRow(panel, "Buttons", 58f, 16f);
             MenuUi.CreateButton(buttons, "Back", Close, 58f);

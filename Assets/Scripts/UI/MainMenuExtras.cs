@@ -67,7 +67,12 @@ namespace GAUNTLET.UI
         {
             bool covered = hidden != null && hidden();
             if (panel.activeSelf == covered)
+            {
                 panel.SetActive(!covered);
+                // The server browser edits the same saved password while it covers this panel.
+                if (!covered)
+                    passwordField.SetTextWithoutNotify(SavedPassword);
+            }
 
             string status = JoinStatus.Describe();
             if (status != lastStatus)

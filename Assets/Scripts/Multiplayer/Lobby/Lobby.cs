@@ -249,12 +249,15 @@ namespace GAUNTLET.Networking
         {
             _password = password ?? string.Empty;
             _rejectEditorClients = rejectEditorClients;
+            UpdateAdvertisement();
         }
 
         /// <summary>Sets or clears the join password; applies to whoever joins next.</summary>
         public void ServerSetPassword(string password)
         {
             _password = password != null ? password.Trim() : string.Empty;
+            // LAN searches show whether a game needs one.
+            UpdateAdvertisement();
         }
 
         /// <summary>The login check's rules for this session (build and protocol are filled in by the check).</summary>
@@ -428,7 +431,15 @@ namespace GAUNTLET.Networking
                 ServerBeginMatch(scene);
             else
                 ServerBeginHub(scene);
+
+            // Everyone left a lobby-mode server while the map loaded: the disconnect check
+            // below saw Loading, not a match, so go back to the hub now.
+            if (toMatch && ServerIsEmptyLobbyServer())
+                ServerReturnToLobby();
         }
+
+        // A server with a hub and no local player (a dedicated server with -lobby) that nobody is in.
+        private bool ServerIsEmptyLobbyServer() => _roster.Count == 0 && _useHub && Manager != null && !Manager.IsClientStarted;
 
         private void ServerBeginHub(Scene hub)
         {
@@ -535,6 +546,14 @@ namespace GAUNTLET.Networking
                     return true;
 
                 case LobbyRequestKind.SetTeam:
+                    // Teams are picked in the lobby. Mid-match a switch would change who can
+                    // hurt whom and the colour a player wears; the screen hides it, the server
+                    // has to refuse it too.
+                    if (Phase != LobbyPhase.Lobby)
+                    {
+                        Debug.LogWarning($"[Lobby] Ignored SetTeam from client {senderClientId}: teams only change in the lobby.");
+                        return false;
+                    }
                     return ServerSetTeam(senderClientId, request.value);
 
                 case LobbyRequestKind.SetSettings:
@@ -625,7 +644,7 @@ namespace GAUNTLET.Networking
 
             // A lobby-mode dedicated server that everyone left mid-match goes back to the hub,
             // so the next group starts in the lobby.
-            if (_roster.Count == 0 && Phase == LobbyPhase.InMatch && _useHub && !Manager.IsClientStarted)
+            if (Phase == LobbyPhase.InMatch && ServerIsEmptyLobbyServer())
                 ServerReturnToLobby();
         }
 
@@ -711,6 +730,9 @@ namespace GAUNTLET.Networking
                 phase = (int)Phase,
                 port = Manager.TransportManager.Transport.GetPort(),
                 protocol = LanDiscovery.Protocol,
+                hasPassword = ServerHasPassword,
+                build = BuildIdentity.Id,
+                netProtocol = NetProtocol.Version,
             });
         }
 

@@ -24,14 +24,41 @@ namespace GAUNTLET.Networking
         public int phase;
         /// <summary>The game port to connect to, not the discovery port.</summary>
         public int port;
+        /// <summary>The discovery protocol (<see cref="LanDiscovery.Protocol"/>), not the game's.</summary>
         public int protocol;
+        /// <summary>Joining needs a password. The password itself is never sent.</summary>
+        public bool hasPassword;
+        /// <summary>The server's build id and network protocol, so the list can say who can join.</summary>
+        public string build;
+        public int netProtocol;
 
         /// <summary>Where the answer came from. Filled in by the browser, never sent.</summary>
         [NonSerialized] public string address;
         [NonSerialized] public float lastSeen;
 
         public LobbyPhase Phase => (LobbyPhase)phase;
-        public bool IsFull => players >= maxPlayers;
+        public bool IsFull => maxPlayers > 0 && players >= maxPlayers;
+
+        /// <summary>
+        /// Why a client of this build and protocol would be refused for its version, or null when
+        /// the version is fine (password and player limit are not judged here). The login check's
+        /// own rule, so an editor client may join any build of its protocol.
+        /// </summary>
+        public string VersionProblem(string clientBuild, int clientProtocol)
+        {
+            if (string.IsNullOrEmpty(build))
+                return null;
+            var policy = new JoinPolicy { serverBuild = build, serverProtocol = netProtocol };
+            switch (JoinCheck.Evaluate(policy, clientBuild, clientProtocol, null, 0))
+            {
+                case JoinRejection.None:
+                    return null;
+                case JoinRejection.Protocol:
+                    return $"other version (protocol {netProtocol})";
+                default:
+                    return $"other build ({build})";
+            }
+        }
     }
 
     /// <summary>
@@ -48,7 +75,7 @@ namespace GAUNTLET.Networking
     {
         public const int Port = 47777;
         /// <summary>Raised when the question or the answer changes shape; other versions are ignored.</summary>
-        public const int Protocol = 1;
+        public const int Protocol = 2;
 
         private static readonly byte[] RequestMagic = Encoding.ASCII.GetBytes("GNTL?");
         private static readonly byte[] ReplyMagic = Encoding.ASCII.GetBytes("GNTL!");
@@ -262,7 +289,8 @@ namespace GAUNTLET.Networking
         private static bool Differs(LanServerInfo a, LanServerInfo b)
         {
             return a.name != b.name || a.map != b.map || a.players != b.players || a.maxPlayers != b.maxPlayers ||
-                   a.teamCount != b.teamCount || a.phase != b.phase || a.port != b.port;
+                   a.teamCount != b.teamCount || a.phase != b.phase || a.port != b.port ||
+                   a.hasPassword != b.hasPassword || a.build != b.build || a.netProtocol != b.netProtocol;
         }
 
         private void CollectTargets()
