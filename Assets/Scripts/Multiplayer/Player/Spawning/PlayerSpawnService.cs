@@ -27,7 +27,8 @@ namespace GAUNTLET.Networking
     /// spawn a character the moment a client connects, lobby or not.
     ///
     /// It also places the character (a spawn point of the player's team when the map has any),
-    /// dresses it in the player's colour, and respawns it.
+    /// dresses it in the player's colour, and respawns it. During a match nobody out of the round
+    /// (<see cref="MatchState"/>: out of stocks, or joined after the round began) is spawned.
     /// </summary>
     public class PlayerSpawnService : MonoBehaviour
     {
@@ -161,7 +162,14 @@ namespace GAUNTLET.Networking
                 QueueSpawn(conn);
         }
 
-        private void OnPlaySceneReady()
+        private void OnPlaySceneReady() => ServerSpawnMissing();
+
+        /// <summary>
+        /// Server: queues a character for every connection that may have one and does not
+        /// (<see cref="MatchState.ServerMaySpawn"/>: not eliminated or spectating). Called when a
+        /// play scene comes up and when a round starts again in the same scene.
+        /// </summary>
+        public void ServerSpawnMissing()
         {
             if (networkManager == null || !networkManager.IsServerStarted)
                 return;
@@ -225,6 +233,10 @@ namespace GAUNTLET.Networking
                     if (conn.IsAuthenticated && conn.LoadedStartScenes(true) && _lobby.PlayScene.IsValid() &&
                         conn.Scenes.Contains(_lobby.PlayScene))
                     {
+                        // Out of the round (eliminated, or joined after it began): no character
+                        // until the next one. MatchState logs why.
+                        if (!MatchState.MaySpawn(clientId))
+                            yield break;
                         Spawn(conn);
                         yield break;
                     }

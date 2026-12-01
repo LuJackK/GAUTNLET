@@ -10,7 +10,7 @@ namespace GAUNTLET.Networking
     /// </summary>
     public static class NetProtocol
     {
-        public const int Version = 3;
+        public const int Version = 4;
     }
 
     /// <summary>

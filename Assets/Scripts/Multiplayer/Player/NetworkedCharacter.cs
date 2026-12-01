@@ -234,34 +234,45 @@ namespace Fragsurf.Movement {
         }
 
         private void TimeManager_OnPostTick() {
-            // Before the reconcile, so a ring-out's respawn goes out in this tick's state.
-            CheckBlastZoneServer();
+            // Before the reconcile, so a ring-out's respawn goes out in this tick's state. A player
+            // out of stocks has just been despawned and has no state to send.
+            if (CheckBlastZoneServer())
+                return;
             CreateReconcile();
         }
 
-        /// <summary>Server: a player left the blast zone and is about to respawn (both combat modes).</summary>
+        /// <summary>
+        /// Server: a player left the blast zone (both combat modes). Raised before the stock is
+        /// taken (<see cref="MatchState"/>) and before the respawn or, on the last stock, the despawn.
+        /// </summary>
         public static event System.Action<NetworkedCharacter> RingedOutServer;
 
-        // A player whose position has left the blast zone is out, and respawns like a player at zero
-        // health (which in Knockback mode also resets the percentage). Host only, after the tick:
-        // the simulation never reads the zone, and the owner learns of the respawn the usual way
-        // (new movement epoch and spawn pose). Runs on every peer's post-tick; returns at once off the server.
-        private void CheckBlastZoneServer() {
+        // A player whose position has left the blast zone is out. During a match it costs a stock
+        // (MatchState); with stocks left, or outside a match, they respawn like a player at zero
+        // health (which in Knockback mode also resets the percentage), and on the last stock the
+        // character is despawned. Host only, after the tick: the simulation never reads the zone,
+        // and the owner learns of the respawn the usual way (new movement epoch and spawn pose).
+        // Runs on every peer's post-tick; returns at once off the server. True when the character
+        // was despawned.
+        private bool CheckBlastZoneServer() {
             if (!IsServerInitialized || _respawnRoutineRunning || _character == null || !_character.IsSimulationReady)
-                return;
+                return false;
             // Not placed yet: the prefab's own position says nothing about where the player is.
             if (_ownershipGate == null || !_ownershipGate.HasAuthoritativeSpawnPose)
-                return;
+                return false;
 
             Vector3 position = CurrentPosition;
             if (!BlastZone.IsOut(position))
-                return;
+                return false;
 
             if (_combatDebugLogging)
                 Debug.Log($"[NetworkedCharacter] Server ring-out. objectId={ObjectId}, position={position}, percent={_damagePercent.Value:F1}", this);
 
             RingedOutServer?.Invoke(this);
+            if (!MatchState.Instance.ServerHandleRingOut(this))
+                return true;
             StartRespawnRoutineServer();
+            return false;
         }
 
         private NetworkedCharacterReplicateData CreateReplicateData() {
