@@ -48,6 +48,12 @@ namespace GAUNTLET.Networking
         /// </summary>
         public static bool ReturnToMenuWhenSessionEnds { get; set; } = true;
         private static bool _returningToMenu;
+        // The manager made from the prefab, and the game port its transport came with. A join
+        // with an explicit port changes the transport's port, and the manager outlives sessions.
+        private static NetworkManager _prefabInstance;
+        private static ushort _prefabPort;
+        /// <summary>For tests: the game port of the prefab's transport.</summary>
+        internal static ushort PrefabPort => _prefabPort;
 
         /// <summary>Loads the main menu, once, if it is not already up.</summary>
         public static void ReturnToMenu()
@@ -79,6 +85,8 @@ namespace GAUNTLET.Networking
                 // It moves itself to DontDestroyOnLoad in Awake.
                 manager = Object.Instantiate(prefab);
                 manager.name = prefab.name;
+                _prefabInstance = manager;
+                _prefabPort = manager.TransportManager.Transport.GetPort();
             }
 
             Lobby.Instance.Bind(manager);
@@ -111,6 +119,7 @@ namespace GAUNTLET.Networking
             if (manager == null || manager.ServerManager.Started)
                 return;
 
+            JoinStatus.Clear();
             Lobby lobby = Lobby.Instance;
             lobby.ServerConfigure(settings, advertise);
             lobby.StartCoroutine(HostMatchRoutine(manager, lobby));
@@ -120,7 +129,7 @@ namespace GAUNTLET.Networking
         {
             if (!manager.ServerManager.StartConnection())
             {
-                Debug.LogError("GameSession: the local server did not start (is the port already in use by another instance?).");
+                FailHost(manager);
                 yield break;
             }
 
@@ -129,7 +138,7 @@ namespace GAUNTLET.Networking
             {
                 if (manager.TransportManager.Transport.GetConnectionState(true) == LocalConnectionState.Stopped)
                 {
-                    Debug.LogError("GameSession: the local server did not start (is the port already in use by another instance?).");
+                    FailHost(manager);
                     yield break;
                 }
                 yield return null;
@@ -172,12 +181,14 @@ namespace GAUNTLET.Networking
         /// </summary>
         public static void Join(NetworkManager manager, string address, ushort? port = null, string password = null)
         {
-            if (manager == null || manager.ClientManager.Started || Resolving)
+            if (manager == null || ClientActive(manager) || Resolving)
                 return;
 
             Transport transport = manager.TransportManager.Transport;
             if (port.HasValue)
                 transport.SetPort(port.Value);
+            else
+                UseDefaultPort(manager);
             string host = string.IsNullOrWhiteSpace(address) ? "localhost" : address.Trim();
             string target = $"{host}:{transport.GetPort()}";
             JoinStatus.BeginAttempt(target);
@@ -218,7 +229,7 @@ namespace GAUNTLET.Networking
                 FailJoin($"Could not find the server '{host}' ({reason}). Check the address.");
                 yield break;
             }
-            if (manager == null || manager.ClientManager.Started)
+            if (manager == null || ClientActive(manager))
                 yield break;
             Connect(manager, chosen.ToString(), target);
         }
@@ -257,10 +268,40 @@ namespace GAUNTLET.Networking
                 return;
 
             JoinStatus.MarkLeaving();
-            if (manager.ClientManager.Started)
+            // Not ClientManager.Started, which is false while still connecting: Cancel on the
+            // Connecting screen has to stop an attempt that has not reached the server yet.
+            if (ClientActive(manager))
                 manager.ClientManager.StopConnection();
             if (manager.ServerManager.Started)
                 manager.ServerManager.StopConnection(true);
+        }
+
+        /// <summary>The local client is connecting, connected or stopping: anything but stopped.</summary>
+        public static bool ClientActive(NetworkManager manager)
+        {
+            return manager != null && manager.TransportManager != null && manager.TransportManager.Transport != null &&
+                   manager.TransportManager.Transport.GetConnectionState(false) != LocalConnectionState.Stopped;
+        }
+
+        /// <summary>
+        /// Puts the transport back on the game port the NetworkManager prefab came with. A join
+        /// with an explicit port (a LAN game on another port, the test server) changes the port,
+        /// and the manager outlives the session: without this the next host, or the next join by
+        /// address alone, used the last joined port. Leaves a manager not made from the prefab alone.
+        /// </summary>
+        public static void UseDefaultPort(NetworkManager manager)
+        {
+            if (manager != null && manager == _prefabInstance && _prefabPort != 0)
+                manager.TransportManager.Transport.SetPort(_prefabPort);
+        }
+
+        // Without a reason the menu just came back with nothing said.
+        private static void FailHost(NetworkManager manager)
+        {
+            ushort port = manager != null ? manager.TransportManager.Transport.GetPort() : (ushort)0;
+            string message = $"Could not host: UDP port {port} is already in use, probably by another game or server on this machine.";
+            Debug.LogError($"GameSession: {message}");
+            JoinStatus.Fail(message);
         }
 
         /// <summary>
@@ -302,7 +343,7 @@ namespace GAUNTLET.Networking
                 else if (args.ConnectionState == LocalConnectionState.Stopped)
                 {
                     manager.ServerManager.OnServerConnectionState -= OnServerState;
-                    Debug.LogError("GameSession: the local server did not start (is the port already in use by another instance?). No player will spawn.");
+                    FailHost(manager);
                 }
             }
 

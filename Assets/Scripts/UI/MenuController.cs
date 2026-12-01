@@ -125,6 +125,7 @@ public class MenuController : MonoBehaviour
         Debug.Log("Starting Tutorial (Local Host)...");
         LobbySettings settings = LobbySettings.Default(tutorialSceneName, "Tutorial");
         settings.maxPlayers = 1;
+        GameSession.UseDefaultPort(networkManager);
         GameSession.HostMatch(networkManager, settings, advertise: false);
         HideMenu();
     }
@@ -146,7 +147,7 @@ public class MenuController : MonoBehaviour
 
     private void Join(string address, ushort? port)
     {
-        if (networkManager == null || networkManager.ClientManager.Started || GameSession.Resolving) return;
+        if (networkManager == null || GameSession.ClientActive(networkManager) || GameSession.Resolving) return;
 
         // The menu's join password goes with every join; a server without one ignores it.
         GameSession.Join(networkManager, address, port, MainMenuExtras.SavedPassword);
@@ -161,7 +162,8 @@ public class MenuController : MonoBehaviour
     {
         while (GameSession.Resolving)
             yield return null;
-        if (networkManager != null && networkManager.ClientManager.Started)
+        // Still connecting at this point (not Started yet); the lobby screen says so.
+        if (GameSession.ClientActive(networkManager))
             HideMenu();
     }
 
@@ -222,6 +224,8 @@ public class MenuController : MonoBehaviour
         Debug.Log($"Hosting a lobby for map: {mapSceneName}...");
         if (mapSelectScreen != null)
             mapSelectScreen.Hide();
+        // On the game's own port, not on whichever port the last join used.
+        GameSession.UseDefaultPort(networkManager);
         GameSession.HostLobby(networkManager, LobbySettings.Default(mapSceneName, $"{Lobby.LocalPlayerName}'s game"));
         HideMenu();
     }

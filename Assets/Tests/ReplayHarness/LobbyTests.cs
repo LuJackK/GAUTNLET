@@ -193,6 +193,34 @@ namespace Fragsurf.ReplayHarness {
         }
 
 
+        ///// Joining /////
+
+        [UnityTest]
+        public IEnumerator Join_CancelStopsAnAttemptStillConnectingAndTheGamePortComesBack() {
+            NetworkManager manager = GameSession.EnsureNetworkManager();
+            Assert.NotNull(manager);
+            FishNet.Transporting.Transport transport = manager.TransportManager.Transport;
+
+            // Nobody listens there, so the attempt stays in Connecting until it is cancelled.
+            ushort elsewhere = (ushort)FreeUdpPort();
+            GameSession.Join(manager, "127.0.0.1", elsewhere);
+            Assert.AreEqual(elsewhere, transport.GetPort(), "a join with a port uses it");
+            Assert.IsTrue(GameSession.ClientActive(manager), "the attempt is under way");
+
+            // The Connecting screen's Cancel.
+            GameSession.Leave(manager);
+            for (int frame = 0; frame < 300 && GameSession.ClientActive(manager); frame++)
+                yield return null;
+            Assert.IsFalse(GameSession.ClientActive(manager), "Cancel stops an attempt that has not connected yet");
+            Assert.IsFalse(manager.ClientManager.Started);
+            Assert.IsNull(JoinStatus.Describe(), "a cancelled join has nothing to explain");
+
+            // The next host, or a join by address alone, is on the game's own port again.
+            GameSession.UseDefaultPort(manager);
+            Assert.AreEqual(GameSession.PrefabPort, transport.GetPort());
+            Assert.AreNotEqual(elsewhere, transport.GetPort());
+        }
+
         ///// Ownership /////
 
         [Test]
