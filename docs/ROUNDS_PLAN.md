@@ -9,7 +9,8 @@ Status: December 2026. The plan for getting from today's code to round-based 3-s
 | A | Stocks and elimination (server) | Merged into `main`. **Not compiled or tested yet** |
 | B | Random maps | Merged into `main`. **Not compiled or tested yet** |
 | E | Lobby and discovery hardening | Merged into `main`. **Not compiled or tested yet** |
-| 0 | Verify A, B and E in Unity | **Next.** Needs a machine with Unity 6000.3.2f1 |
+| CI | Unity CI on GitHub Actions (`docs/CI.md`) | Merged. Needs the `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` secrets before it can run |
+| 0 | Verify A, B, E and the round rules in Unity | **Next.** CI does this once the secrets are added, or a machine with Unity 6000.3.2f1 |
 | C | Round flow | Rules model done (`RoundLedger`, `RoundSettings`, `RoundRules`; tested under dotnet, not in Unity). Wiring not started: needs 0, and answers to the open questions below |
 | D | Match HUD and spectating | Not started. Needs C |
 | F | Internet server list | Not started, optional, independent |
