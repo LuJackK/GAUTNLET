@@ -89,6 +89,16 @@ namespace Fragsurf.ReplayHarness {
         }
 
         [Test]
+        public void Names_LoseTagsAndControlCharacters() {
+            Assert.AreEqual("size=400Huge/size", LobbyRules.CleanName("<size=400>Huge</size>", "x"), "no rich text tags in a name");
+            Assert.AreEqual("AB", LobbyRules.CleanName("A\nB\t", "x"));
+            Assert.AreEqual("fallback", LobbyRules.CleanName("<>\n", "fallback"), "nothing left is no name");
+            Assert.AreEqual("Ana", LobbyRules.CleanName("  Ana  ", "x"));
+            Assert.AreEqual(LobbyRules.MaxNameLength, LobbyRules.CleanName(new string('a', 40), "x").Length);
+            Assert.AreEqual("bbold game", new LobbySettings { name = "<b>bold game" }.Sanitized().name, "the session's name too");
+        }
+
+        [Test]
         public void ServerOptions_ReadTheSessionRules() {
             DedicatedServerOptions options = DedicatedServerOptions.Parse(new[] {
                 "-server", "-name", "Friday", "-maxplayers", "16", "-teams", "2", "-friendlyfire", "-palette", "1", "-nodiscovery",
