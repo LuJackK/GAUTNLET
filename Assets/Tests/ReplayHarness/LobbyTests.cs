@@ -386,6 +386,12 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(1, owned.ColorIndex, "in a team game the character wears the team's colour");
             Assert.AreEqual(1, Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None).Length, "one character per player");
 
+            // Teams are fixed once the match runs, even for a request the screen would not send.
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored SetTeam from client"));
+            Assert.IsFalse(lobby.ServerHandleRequest(host.clientId, new LobbyRequestBroadcast { kind = LobbyRequestKind.SetTeam, value = 0 }));
+            lobby.TryGetLocalPlayer(out host);
+            Assert.AreEqual(1, host.team, "no team switch mid-match");
+
             lobby.RequestReturnToLobby();
             owned = null;
             yield return WaitForOwnedCharacterIn(LobbyRules.HubSceneName, c => owned = c);

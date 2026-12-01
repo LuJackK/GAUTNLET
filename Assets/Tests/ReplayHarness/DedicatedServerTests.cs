@@ -90,6 +90,19 @@ namespace Fragsurf.ReplayHarness {
             Assert.IsTrue(SceneManager.GetSceneByName(GAUNTLET.Networking.LobbyRules.HubSceneName).isLoaded);
             Assert.IsFalse(SceneManager.GetSceneByName(Map).isLoaded, "the map loads only when the owner starts");
             Assert.AreEqual(Map, lobby.Settings.map, "-map is the map the lobby starts with");
+
+            // The owner started the match and then everyone left while the map loaded: the
+            // server must not sit in an empty match, the next group starts in the lobby.
+            Assert.IsTrue(lobby.ServerStartMatch());
+            Assert.AreEqual(LobbyPhase.Loading, lobby.Phase);
+            bool sawMatch = false;
+            for (int frame = 0; frame < 3600 && !(sawMatch && lobby.Phase == LobbyPhase.Lobby && lobby.InHub); frame++) {
+                sawMatch |= lobby.Phase != LobbyPhase.Loading || SceneManager.GetSceneByName(Map).isLoaded;
+                yield return null;
+            }
+            Assert.AreEqual(LobbyPhase.Lobby, lobby.Phase, "an empty lobby-mode server goes back to the hub after the map loads");
+            Assert.IsTrue(lobby.InHub);
+            Assert.IsFalse(SceneManager.GetSceneByName(Map).isLoaded);
         }
 
         [Test]
