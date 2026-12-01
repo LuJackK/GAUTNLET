@@ -63,6 +63,7 @@ Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the
 ## Documents
 
 - `docs/GAME_DIRECTION.md`: where the game is heading (platform fighter, knockback and ring-outs, rounds and builds, stage objectives). A proposal, not a description of the current code.
+- `docs/ROUNDS_PLAN.md`: the work plan for rounds, stocks, random maps and lobbies: what is done, what is next, and the open questions.
 - `MOVEMENT.md`: the movement system, how to tune it, and how to add state safely.
 - `MOVEMENT_DETERMINISM_PHASE1_RUNBOOK.md`: how to take a paired LAN capture. What it has shown so far, and how to read the result, is under Determinism in `MOVEMENT.md`.
 - `NETWORK_IMPLEMENTATION_OPTIONS.md` and `WORLD_ROLLBACK_IMPLEMENTATION.md`: the open netcode architecture question.
