@@ -287,6 +287,10 @@ namespace GAUNTLET.UI
                 nameField.SetTextWithoutNotify(lobby.TryGetLocalPlayer(out LobbyPlayer me) ? me.name : Lobby.LocalPlayerName);
             // Only the process that runs the session knows the password; nobody else sees the field.
             passwordGroup.SetActive(hosting);
+            // A new session starts with no password, but the field kept the last one's text:
+            // it showed a password that no longer applied. Show what is really set.
+            if (hosting && !passwordField.isFocused && !lobby.ServerHasPassword && passwordField.text.Length > 0)
+                passwordField.SetTextWithoutNotify(string.Empty);
 
             string ownerName = lobby.TryGetOwner(out LobbyPlayer lobbyOwner) ? lobbyOwner.name : null;
             if (lobby.Phase == LobbyPhase.Loading)
