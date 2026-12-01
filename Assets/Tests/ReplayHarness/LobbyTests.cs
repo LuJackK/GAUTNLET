@@ -176,6 +176,7 @@ namespace Fragsurf.ReplayHarness {
             _advertiser.SetInfo(new LanServerInfo {
                 id = "test-server", name = "Friday night", map = Map, players = 3, maxPlayers = 8,
                 teamCount = 2, phase = (int)LobbyPhase.Lobby, port = 7799, protocol = LanDiscovery.Protocol,
+                hasPassword = true, build = "abc1234", netProtocol = NetProtocol.Version,
             });
 
             _browser = new LanBrowser(discoveryPort);
@@ -194,7 +195,26 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(8, found.maxPlayers);
             Assert.AreEqual(7799, found.port);
             Assert.AreEqual(LobbyPhase.Lobby, found.Phase);
+            Assert.IsTrue(found.hasPassword, "the list can mark a game that needs a password");
+            Assert.AreEqual("abc1234", found.build);
+            Assert.AreEqual(NetProtocol.Version, found.netProtocol);
             Assert.IsFalse(string.IsNullOrEmpty(found.address), "the browser records where the answer came from");
+
+            // The host clears the password: the list follows.
+            _advertiser.SetInfo(new LanServerInfo {
+                id = "test-server", name = "Friday night", map = Map, players = 3, maxPlayers = 8,
+                teamCount = 2, phase = (int)LobbyPhase.Lobby, port = 7799, protocol = LanDiscovery.Protocol,
+                hasPassword = false, build = "abc1234", netProtocol = NetProtocol.Version,
+            });
+            bool changed = false;
+            for (int frame = 0; frame < 300 && !changed; frame++) {
+                if (frame % 30 == 0)
+                    _browser.Query();
+                yield return null;
+                changed = _browser.Poll(Time.realtimeSinceStartup);
+            }
+            Assert.IsTrue(changed, "a changed answer counts as a change");
+            Assert.IsFalse(_browser.Servers[0].hasPassword);
 
             _advertiser.Dispose();
             _advertiser = null;
@@ -202,6 +222,21 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(0, _browser.Servers.Count);
         }
 
+
+        [Test]
+        public void Discovery_SaysWhichGamesThisBuildCanJoin() {
+            var server = new LanServerInfo { build = "abc1234", netProtocol = NetProtocol.Version, players = 2, maxPlayers = 8 };
+            Assert.IsNull(server.VersionProblem("abc1234", NetProtocol.Version));
+            StringAssert.Contains("abc1234", server.VersionProblem("def5678", NetProtocol.Version), "another build is named");
+            Assert.IsNull(server.VersionProblem("editor", NetProtocol.Version), "the editor joins any build of its protocol");
+            StringAssert.Contains("protocol", server.VersionProblem("editor", NetProtocol.Version + 1));
+            Assert.IsNull(new LanServerInfo().VersionProblem("def5678", NetProtocol.Version), "no build in the answer: the login check decides");
+
+            Assert.IsFalse(server.IsFull);
+            server.players = 8;
+            Assert.IsTrue(server.IsFull);
+            Assert.IsFalse(new LanServerInfo().IsFull, "an answer with no limit is not a full game");
+        }
 
         ///// Joining /////
 

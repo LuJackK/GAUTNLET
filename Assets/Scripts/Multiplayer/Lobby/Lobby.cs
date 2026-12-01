@@ -239,12 +239,15 @@ namespace GAUNTLET.Networking
         {
             _password = password ?? string.Empty;
             _rejectEditorClients = rejectEditorClients;
+            UpdateAdvertisement();
         }
 
         /// <summary>Sets or clears the join password; applies to whoever joins next.</summary>
         public void ServerSetPassword(string password)
         {
             _password = password != null ? password.Trim() : string.Empty;
+            // LAN searches show whether a game needs one.
+            UpdateAdvertisement();
         }
 
         /// <summary>The login check's rules for this session (build and protocol are filled in by the check).</summary>
@@ -646,6 +649,9 @@ namespace GAUNTLET.Networking
                 phase = (int)Phase,
                 port = Manager.TransportManager.Transport.GetPort(),
                 protocol = LanDiscovery.Protocol,
+                hasPassword = ServerHasPassword,
+                build = BuildIdentity.Id,
+                netProtocol = NetProtocol.Version,
             });
         }
 
