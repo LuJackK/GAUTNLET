@@ -63,6 +63,7 @@ Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the
 ## Documents
 
 - `docs/GAME_DIRECTION.md`: where the game is heading (platform fighter, knockback and ring-outs, rounds and builds, stage objectives). A proposal, not a description of the current code.
+- `docs/CI.md`: the GitHub Actions workflow (play-mode tests, Linux server build) and its one-time setup.
 - `docs/ROUNDS_PLAN.md`: the work plan for rounds, stocks, random maps and lobbies: what is done, what is next, and the open questions.
 - `MOVEMENT.md`: the movement system, how to tune it, and how to add state safely.
 - `MOVEMENT_DETERMINISM_PHASE1_RUNBOOK.md`: how to take a paired LAN capture. What it has shown so far, and how to read the result, is under Determinism in `MOVEMENT.md`.
@@ -121,5 +122,7 @@ Close the editor first, then:
 ```bash
 python Tools/NetcodeDiagnostics/test_trace_report.py
 ```
+
+GitHub Actions runs the play-mode tests on every push and pull request to `main` (`.github/workflows/unity.yml`); the one-time license setup is in `docs/CI.md`.
 
 The tests cover what would break silently: the rollback and reconcile contract, the state wire format, the collision motor, and one case per movement mechanic. Whether two machines stay in sync is checked with a paired capture, not a unit test: follow the runbook, then run `trace_report.py` with `--gate` on the two bundles.

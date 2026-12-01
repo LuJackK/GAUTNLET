@@ -1,0 +1,172 @@
+# Compiles the project and runs the play-mode tests (Fragsurf.ReplayHarness) with GameCI.
+# The Linux dedicated server build runs only when started by hand (Actions > Unity > Run workflow).
+# One-time setup (license secrets) and what each step does: docs/CI.md.
+name: Unity
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'Research/**'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'Research/**'
+  workflow_dispatch:
+    inputs:
+      linuxServer:
+        description: Also build the Linux dedicated server
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  checks: write # the test runner reports its results as a check run
+
+concurrency:
+  group: unity-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # GameCI only publishes Unity 6000.3.x Ubuntu images at image version 4 (no -3 tags).
+  GAMECI_IMAGE_VERSION: '4'
+
+jobs:
+  tests:
+    name: Play-mode tests
+    # Pull requests from forks get no secrets, so they cannot activate Unity.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          lfs: false
+
+      # Music is in LFS and NetworkManager.prefab references it. The objects are cached so the
+      # LFS bandwidth quota is spent only when the set of LFS files changes (or the cache expires).
+      - name: List LFS objects
+        id: lfs
+        run: echo "id=$(git lfs ls-files --long | cut -d ' ' -f1 | sort | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .git/lfs
+          key: lfs-${{ steps.lfs.outputs.id }}
+      - name: Check out LFS files
+        run: git lfs pull
+
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: Library
+          key: Library-tests-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-tests-
+
+      - name: Run play-mode tests
+        id: tests
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          # unityVersion defaults to "auto": read from ProjectSettings/ProjectVersion.txt.
+          containerRegistryImageVersion: ${{ env.GAMECI_IMAGE_VERSION }}
+          testMode: playmode
+          # The runner does not pass -nographics itself; the README's local command does.
+          customParameters: -nographics -testFilter Fragsurf.ReplayHarness
+          artifactsPath: test-results
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          checkName: Play-mode test results
+
+      - name: Summarize results
+        if: always()
+        run: |
+          file=$(ls test-results/*.xml 2>/dev/null | head -n 1)
+          if [ -z "$file" ]; then
+            echo "### Play-mode tests: no results file (Unity did not get as far as running tests; see the log)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          run=$(grep -m 1 -o '<test-run [^>]*>' "$file")
+          attr() { echo "$run" | grep -o " $1=\"[^\"]*\"" | cut -d '"' -f2; }
+          {
+            echo "### Play-mode tests: $(attr result)"
+            echo
+            echo "| Total | Passed | Failed | Skipped | Duration (s) |"
+            echo "|---|---|---|---|---|"
+            echo "| $(attr total) | $(attr passed) | $(attr failed) | $(attr skipped) | $(attr duration) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=$(grep -o '<test-case [^>]*result="Failed"[^>]*>' "$file" | grep -o ' fullname="[^"]*"' | cut -d '"' -f2)
+          if [ -n "$failed" ]; then
+            { echo; echo "Failed:"; echo "$failed" | sed 's/^/- `/; s/$/`/'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: play-mode-test-results
+          path: test-results
+          if-no-files-found: warn
+
+  linux-server:
+    name: Linux dedicated server build
+    if: github.event_name == 'workflow_dispatch' && inputs.linuxServer
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          lfs: false
+      - name: List LFS objects
+        id: lfs
+        run: echo "id=$(git lfs ls-files --long | cut -d ' ' -f1 | sort | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .git/lfs
+          key: lfs-${{ steps.lfs.outputs.id }}
+      - name: Check out LFS files
+        run: git lfs pull
+
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: Library
+          key: Library-linux-server-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-linux-server-
+
+      # The linux-il2cpp image also has the Linux Dedicated Server module (GameCI installs it
+      # for Unity 2021.2 and later). DedicatedServerBuild.BuildBatch sets the Server subtarget
+      # itself; -serverBuildOutput puts the build where unity-builder expects it.
+      - name: Build
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          containerRegistryImageVersion: ${{ env.GAMECI_IMAGE_VERSION }}
+          targetPlatform: StandaloneLinux64
+          buildMethod: DedicatedServerBuild.BuildBatch
+          customParameters: -serverBuildTarget linux -serverBuildOutput build/StandaloneLinux64
+          versioning: None
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Server-Linux
+          path: build/StandaloneLinux64
+          if-no-files-found: error
+          retention-days: 7
