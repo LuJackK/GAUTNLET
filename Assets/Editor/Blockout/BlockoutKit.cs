@@ -340,6 +340,8 @@ public static partial class BlockoutKit {
             spawn.transform.position = new Vector3((i * 2 - 1) * 4f * Cell, 1.5f, -4f * Cell);
         }
 
+        AddFittedBlastZone();
+
         EditorSceneManager.SaveScene(scene, GymScene);
         AssetDatabase.SaveAssets();
         Debug.Log($"Built {GymScene}. Measured checks {(Verify() ? "passed" : "FAILED, see the BLOCKOUT CHECK lines")}.");
@@ -506,6 +508,49 @@ public static partial class BlockoutKit {
         Label("KNOCKBACK\nstep on a pad", new Vector3(padCentreX + 8f, 7f, KnockbackLaneMinZ), 6f, station);
     }
 
+    // ---- Blast zone -------------------------------------------------------------------
+
+    private const string BlastZoneName = "Blast zone";
+
+    [MenuItem("GAUNTLET/Blockout/Add Blast Zone To Open Scene (fit to level)")]
+    private static void AddBlastZoneMenu() {
+        if (AddFittedBlastZone() == null)
+            Debug.LogWarning("No level geometry in the open scene to fit a blast zone around.");
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+    }
+
+    // An authored blast zone around the open scene's level geometry, with the same margins the
+    // host uses for a scene without one (BlastZone.FitToLoadedScenes). Replaces an earlier one.
+    // Move or resize it afterwards by hand if the stage needs other edges.
+    private static BlastZone AddFittedBlastZone() {
+        GameObject old = GameObject.Find(BlastZoneName);
+        if (old != null) Object.DestroyImmediate(old);
+
+        Physics.SyncTransforms();
+        if (!BlastZone.FitToLoadedScenes(out Bounds fitted))
+            return null;
+
+        var zone = new GameObject(BlastZoneName).AddComponent<BlastZone>();
+        zone.transform.position = fitted.center;
+        zone.size = fitted.size;
+        return zone;
+    }
+
+    // The scene has an authored blast zone, and every spawn point is inside it.
+    private static bool VerifyBlastZone(string tag) {
+        BlastZone[] zones = Object.FindObjectsByType<BlastZone>(FindObjectsSortMode.None);
+        bool ok = zones.Length == 1;
+        Debug.Log($"{tag} {(ok ? "ok" : "FAIL")} blast zones: {zones.Length}");
+        if (!ok) return false;
+
+        foreach (var point in Object.FindObjectsByType<GAUNTLET.Networking.SpawnPoint>(FindObjectsSortMode.None)) {
+            bool inside = !BlastZone.IsOut(zones[0].Bounds, point.transform.position);
+            ok &= inside;
+            Debug.Log($"{tag} {(inside ? "ok" : "FAIL")} {point.name} inside the blast zone");
+        }
+        return ok;
+    }
+
     // A block that is only paint: no collider, not on the Ground layer.
     private static GameObject Marking(string name, Vector3 min, Vector3 size, Tint tint, Transform parent) {
         GameObject go = Block(name, min, size, tint, parent);
@@ -570,6 +615,7 @@ public static partial class BlockoutKit {
         ok &= bouncy;
         bool doorway = !Physics.CheckBox(new Vector3(40f, 1.5f, 24.25f) * Cell, new Vector3(0.4f, 0.9f, 0.4f), Quaternion.identity, mask);
         Debug.Log($"BLOCKOUT CHECK {(doorway ? "ok" : "FAIL")} doorway fits the 0.8 x 1.8 m player hull");
-        return ok && doorway;
+        bool blastZone = VerifyBlastZone("BLOCKOUT CHECK");
+        return ok && doorway && blastZone;
     }
 }

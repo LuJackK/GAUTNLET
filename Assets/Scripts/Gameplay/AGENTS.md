@@ -8,7 +8,7 @@ The player simulation, input, combat hitboxes, pickups and presentation. Movemen
 - `Player/Movement/*.Abilities.cs`, `ExperimentalAbilityConfig.cs`: the experimental abilities (rocket, slam, charge punch, jetpack). See `MOVEMENT.md`, "Experimental abilities".
 - `Player/Input/`: `InputFrame` is the tick input: button bits, press edges, quantized look angles, stick bytes. `LocalInputCollector` samples Unity input in `Update` and emits one frame per tick.
 - `Combat/`: `Hitbox` and `Hurtbox`. Their shapes come from `MovementConfig.heavyMeleeHitbox` and `playerHurtbox`, pushed in by `SurfCharacter` at startup. `IPunchable` is for things a punch acts on that are not players (pickups, objectives). `KnockbackMath` is the launch and hitstun-length formula for Knockback mode (`MOVEMENT.md`, "Knockback"); it has no Unity object dependencies, keep it that way so it stays unit-tested.
-- `World/`: level pieces the movement tick reads. `BounceSurface` makes a collider bouncy (`MOVEMENT.md`, "Bounce surfaces").
+- `World/`: level pieces. `BounceSurface` makes a collider bouncy; the movement tick reads it (`MOVEMENT.md`, "Bounce surfaces"). `BlastZone` is the box a player is out once they leave; only the host reads it, after the tick, never the simulation (`MOVEMENT.md`, "Blast zones"). A scene without one gets one fitted around its colliders.
 - `Pickups/`: spawn director, world items and effect definitions. See `Pickups/PICKUP_SYSTEM_ARCHITECTURE.md`. The buffs pickups grant are simulation state: `Player/Movement/PickupBuffs.cs`.
 - `Player/Presentation/`: `CharacterRenderer` drives the Animator and forwards one-frame events to `PlayerVFXController` and `PlayerSoundController`. `PlayerCamera` is the third-person camera.
 

@@ -234,7 +234,34 @@ namespace Fragsurf.Movement {
         }
 
         private void TimeManager_OnPostTick() {
+            // Before the reconcile, so a ring-out's respawn goes out in this tick's state.
+            CheckBlastZoneServer();
             CreateReconcile();
+        }
+
+        /// <summary>Server: a player left the blast zone and is about to respawn (both combat modes).</summary>
+        public static event System.Action<NetworkedCharacter> RingedOutServer;
+
+        // A player whose position has left the blast zone is out, and respawns like a player at zero
+        // health (which in Knockback mode also resets the percentage). Host only, after the tick:
+        // the simulation never reads the zone, and the owner learns of the respawn the usual way
+        // (new movement epoch and spawn pose). Runs on every peer's post-tick; returns at once off the server.
+        private void CheckBlastZoneServer() {
+            if (!IsServerInitialized || _respawnRoutineRunning || _character == null || !_character.IsSimulationReady)
+                return;
+            // Not placed yet: the prefab's own position says nothing about where the player is.
+            if (_ownershipGate == null || !_ownershipGate.HasAuthoritativeSpawnPose)
+                return;
+
+            Vector3 position = CurrentPosition;
+            if (!BlastZone.IsOut(position))
+                return;
+
+            if (_combatDebugLogging)
+                Debug.Log($"[NetworkedCharacter] Server ring-out. objectId={ObjectId}, position={position}, percent={_damagePercent.Value:F1}", this);
+
+            RingedOutServer?.Invoke(this);
+            StartRespawnRoutineServer();
         }
 
         private NetworkedCharacterReplicateData CreateReplicateData() {

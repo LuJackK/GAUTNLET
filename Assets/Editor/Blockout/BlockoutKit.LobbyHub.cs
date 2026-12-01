@@ -81,6 +81,9 @@ public static partial class BlockoutKit {
             }
         }
 
+        // A launch can clear the walls; past them is the blast zone.
+        AddFittedBlastZone();
+
         EditorSceneManager.SaveScene(scene, HubScene);
         AddToBuildScenes(HubScene);
         AssetDatabase.SaveAssets();
@@ -140,6 +143,7 @@ public static partial class BlockoutKit {
         }
         bool inBuild = EditorBuildSettings.scenes.Any(s => s.enabled && s.path == HubScene);
         Debug.Log($"HUB CHECK {(inBuild ? "ok" : "FAIL")} in the build's scene list");
-        return ok && inBuild;
+        bool blastZone = VerifyBlastZone("HUB CHECK");
+        return ok && inBuild && blastZone;
     }
 }

@@ -71,7 +71,7 @@ How they fit the simulation:
 
 ## Knockback
 
-The first step toward the platform fighter in `docs/GAME_DIRECTION.md`: hits add a damage percentage, and the higher it is, the further hits launch. A launch takes control away for a while (hitstun). There is no blast zone yet.
+The first step toward the platform fighter in `docs/GAME_DIRECTION.md`: hits add a damage percentage, and the higher it is, the further hits launch. A launch takes control away for a while (hitstun). Leaving the stage's blast zone is a ring-out (see "Blast zones" below).
 
 The switch is Movement Config > Combat > `mode` (`CombatConfig` in `MovementConfig.cs`). `Health` is the original game and the code default, so tests are unchanged. `Knockback` is set on `Player.prefab`. In Knockback mode health is not used and a hit never respawns anyone.
 
@@ -100,7 +100,7 @@ The charge punch's charge is not kept in `MoveData` once the lunge starts. The h
 
 Shown by `PlayerHealthBillboard` (the name heats from white through yellow, orange and red to dark red at `fullHeatPercent`, with the number next to it, and the player's own colour moves to a marker in front) and by `StaminaUI` (the local player's exact percentage where the health bar was). In Health mode both are as before.
 
-Not done yet: blast zones and ring-outs; any influence over the flight during hitstun; a bounce or "tech" on hitting a wall or floor while launched.
+Not done yet: stocks (a ring-out only respawns); showing where the blast zone is; any influence over the flight during hitstun; a bounce or "tech" on hitting a wall or floor while launched.
 
 ### Hitstun
 
@@ -150,6 +150,19 @@ Trades: two players whose punches hit each other on the same host tick both land
 Shown by `StaminaUI` (STUNNED under the percentage, with a bar that empties), `PlayerHealthBillboard` (STUNNED flashing over the name of other players, from the state this peer shows for them) and `KnockbackTestPanel` (the hitstun of each launch).
 
 Determinism: hitstun adds no physics queries and turns some off. It still changes what happens after a launch, so a paired LAN capture of launched players hitting walls, floors and each other, through `trace_report.py --gate`, is needed before it counts as safe.
+
+### Blast zones
+
+A blast zone is an axis-aligned box around the stage (`BlastZone`, `Assets/Scripts/Gameplay/World/`). A player whose position leaves it, through any side, the floor or the ceiling, is out: a ring-out. They respawn like a player at zero health, which also resets the percentage. It applies in both combat modes, so in Health mode falling off a map respawns you instead of falling forever.
+
+- Only the host checks, in `NetworkedCharacter.CheckBlastZoneServer`, after each tick and before that tick's reconcile, against `MoveData.origin`. The simulation never reads the zone, so it is not in `MoveData`, nothing is predicted, and changing a zone does not affect determinism. The owner learns of the ring-out from the respawn (new movement epoch and spawn pose), like any respawn.
+- A player not yet placed on a spawn point, or already respawning, is not checked.
+- `NetworkedCharacter.RingedOutServer` (static event, server) fires before the respawn. Stocks and round-end code should listen to it.
+- A scene may hold several `BlastZone`s: a player is out once outside all of them. The box is `size` centred on the object; rotation and scale are ignored. A position exactly on a face is still in.
+- A scene with none gets one fitted around its level geometry the first time the host checks after a scene loads (`BlastZone.FitToLoadedScenes`): the bounds of every enabled, solid collider that is not a trigger, not a physics body, not part of a networked object and not in DontDestroyOnLoad, grown by 15 m sideways, 10 m down and 40 m up. The host logs the fitted box. A scene with no level geometry has no zone, and nobody is ever out.
+- **GAUNTLET > Blockout > Add Blast Zone To Open Scene (fit to level)** adds an authored zone with the same fit, to move or resize by hand. The gym and lobby hub builders add one, and their checks fail if a spawn point is outside it.
+
+The edges are not shown in game yet: that is part of the stage work in `docs/GAME_DIRECTION.md`. The zone's gizmo is drawn in the scene view.
 
 ### Testing launches in the gym
 
