@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GAUNTLET.Networking;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -18,6 +19,8 @@ public class MapSelectScreen : MonoBehaviour
 
     [Header("Maps")]
     [SerializeField] private List<MapOption> maps = new List<MapOption>();
+    [Tooltip("Add a Random card after the maps (when there are two or more). It raises MapSelected with \"Random\".")]
+    [SerializeField] private bool offerRandom = true;
 
     [Header("Screen References")]
     [SerializeField] private Canvas menuCanvas;
@@ -103,20 +106,32 @@ public class MapSelectScreen : MonoBehaviour
         ClearSpawnedButtons();
         EnsureContainerLayout();
 
+        int selectable = 0;
         for (int i = 0; i < maps.Count; i++)
         {
             MapOption mapOption = maps[i];
             if (mapOption == null || string.IsNullOrEmpty(mapOption.sceneName))
                 continue;
 
-            GameObject buttonObject = mapButtonPrefab != null
-                ? Instantiate(mapButtonPrefab, mapButtonContainer)
-                : CreateDefaultMapButton(mapButtonContainer);
-
-            buttonObject.name = $"MapButton_{GetDisplayName(mapOption)}";
-            ConfigureMapButton(buttonObject, mapOption);
-            spawnedButtons.Add(buttonObject);
+            AddMapButton(mapOption);
+            selectable++;
         }
+
+        // Random: the server picks one of the build's maps when the match starts
+        // (MapMode.Random), and another, not the same, for the next one.
+        if (offerRandom && selectable > 1)
+            AddMapButton(new MapOption { displayName = LobbyRules.RandomMapName, sceneName = LobbyRules.RandomMapName });
+    }
+
+    private void AddMapButton(MapOption mapOption)
+    {
+        GameObject buttonObject = mapButtonPrefab != null
+            ? Instantiate(mapButtonPrefab, mapButtonContainer)
+            : CreateDefaultMapButton(mapButtonContainer);
+
+        buttonObject.name = $"MapButton_{GetDisplayName(mapOption)}";
+        ConfigureMapButton(buttonObject, mapOption);
+        spawnedButtons.Add(buttonObject);
     }
 
     private void ClearSpawnedButtons()

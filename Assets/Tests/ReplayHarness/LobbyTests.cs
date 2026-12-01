@@ -16,6 +16,8 @@ namespace Fragsurf.ReplayHarness {
     // found on the local network.
     public class LobbyTests {
         private const string Map = "Map1";
+        // A second map in the build's scene list, for the random pick.
+        private const string OtherMap = "Map2";
 
         private GameObject _spawnService;
         private LanAdvertiser _advertiser;
@@ -357,6 +359,8 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual(1, owned.PaletteIndex);
             Assert.AreEqual(1, owned.ColorIndex, "in a team game the character wears the team's colour");
             Assert.AreEqual(1, Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None).Length, "one character per player");
+            Assert.AreEqual(Map, lobby.CurrentMap, "the map being played is known");
+            Assert.AreEqual(Map, lobby.LastMap);
 
             lobby.RequestReturnToLobby();
             owned = null;
@@ -366,6 +370,26 @@ namespace Fragsurf.ReplayHarness {
             Assert.IsTrue(lobby.InHub);
             Assert.IsFalse(SceneManager.GetSceneByName(Map).isLoaded, "the hub replaced the map");
             Assert.AreEqual(1, Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None).Length, "still one character");
+            Assert.AreEqual(string.Empty, lobby.CurrentMap, "no map is played in the hub");
+
+            // A pool of the map just played and another: the server picks the other one. A pool
+            // map the build does not have is dropped from the request.
+            rules = lobby.Settings;
+            rules.mapMode = MapMode.Pool;
+            rules.mapPool = new[] { Map, OtherMap, "NoSuchMap" };
+            lobby.RequestSettings(rules);
+            for (int frame = 0; frame < 120 && lobby.Settings.mapMode != MapMode.Pool; frame++)
+                yield return null;
+            Assert.AreEqual(MapMode.Pool, lobby.Settings.mapMode);
+            CollectionAssert.AreEqual(new[] { Map, OtherMap }, lobby.Settings.mapPool);
+            Assert.AreEqual(OtherMap, lobby.ServerPickNextMap(lobby.LastMap), "not the map just played");
+
+            lobby.RequestStartMatch();
+            owned = null;
+            yield return WaitForOwnedCharacterIn(OtherMap, c => owned = c);
+            Assert.NotNull(owned, "the picked map is loaded and played");
+            Assert.AreEqual(OtherMap, lobby.CurrentMap);
+            Assert.AreEqual(Map, lobby.Settings.map, "the specific map is kept to switch back to");
         }
 
         private static IEnumerator WaitForOwnedCharacterIn(string scene, System.Action<NetworkedCharacter> found) {
@@ -409,10 +433,12 @@ namespace Fragsurf.ReplayHarness {
             // The hub or the map replaced every other scene; leave an empty one behind for the next test.
             Scene hub = SceneManager.GetSceneByName(LobbyRules.HubSceneName);
             Scene map = SceneManager.GetSceneByName(Map);
-            if (hub.isLoaded || map.isLoaded)
+            Scene other = SceneManager.GetSceneByName(OtherMap);
+            if (hub.isLoaded || map.isLoaded || other.isLoaded)
                 SceneManager.CreateScene("AfterLobbyTest");
             if (hub.isLoaded) yield return SceneManager.UnloadSceneAsync(hub);
             if (map.isLoaded) yield return SceneManager.UnloadSceneAsync(map);
+            if (other.isLoaded) yield return SceneManager.UnloadSceneAsync(other);
             yield return null;
         }
     }

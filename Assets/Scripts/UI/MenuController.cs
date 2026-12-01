@@ -210,19 +210,34 @@ public class MenuController : MonoBehaviour
     }
 
     // The map is chosen first; the lobby then gathers the players for it.
+    // "Random" (the map select's Random card) hosts with MapMode.Random: the server picks the
+    // map when the match starts, and the default map stays the lobby's specific choice.
     private void HostLobby(string mapSceneName)
     {
         if (networkManager == null || networkManager.ServerManager.Started) return;
+        bool random = LobbyRules.IsRandomMapName(mapSceneName);
+        if (random)
+        {
+            if (Lobby.RandomMapsInBuild().Count == 0)
+            {
+                Debug.LogError("MenuController: Random needs a map in the build's scene list, and there is none.");
+                return;
+            }
+            mapSceneName = Application.CanStreamedLevelBeLoaded(gameMapSceneName) ? gameMapSceneName : Lobby.RandomMapsInBuild()[0];
+        }
         if (!Application.CanStreamedLevelBeLoaded(mapSceneName))
         {
             Debug.LogError($"MenuController: map '{mapSceneName}' is not in the build's scene list.");
             return;
         }
 
-        Debug.Log($"Hosting a lobby for map: {mapSceneName}...");
+        Debug.Log($"Hosting a lobby for map: {(random ? LobbyRules.RandomMapName : mapSceneName)}...");
         if (mapSelectScreen != null)
             mapSelectScreen.Hide();
-        GameSession.HostLobby(networkManager, LobbySettings.Default(mapSceneName, $"{Lobby.LocalPlayerName}'s game"));
+        LobbySettings settings = LobbySettings.Default(mapSceneName, $"{Lobby.LocalPlayerName}'s game");
+        if (random)
+            settings.mapMode = MapMode.Random;
+        GameSession.HostLobby(networkManager, settings);
         HideMenu();
     }
 }
