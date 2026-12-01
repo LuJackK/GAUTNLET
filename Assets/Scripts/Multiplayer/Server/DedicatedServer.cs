@@ -17,7 +17,7 @@ namespace GAUNTLET.Networking
     ///
     /// It runs when the player is started with -server (any build, normally together with
     /// -batchmode -nographics) or in a Unity Dedicated Server build, where no flag is needed.
-    /// Arguments: -port &lt;n&gt;, -map &lt;scene name&gt;, -maxplayers &lt;n&gt;, -name &lt;text&gt;,
+    /// Arguments: -port &lt;n&gt;, -map &lt;scene name or random&gt;, -mappool &lt;A,B,...&gt;, -maxplayers &lt;n&gt;, -name &lt;text&gt;,
     /// -teams &lt;n&gt;, -friendlyfire, -palette &lt;n&gt;, -nodiscovery (DedicatedServerOptions).
     /// By default there is no lobby phase: the match runs from the start and clients drop in.
     /// With -lobby the server starts in the lobby hub instead, and the first player to join owns
@@ -33,6 +33,8 @@ namespace GAUNTLET.Networking
         // True when this component is the reason the process exists: it caps the frame rate,
         // mutes audio and exits the process on a failed start. False when a test launched it.
         private bool _ownsProcess;
+        // The map the match starts on: -map's, or the pick for -map random and -mappool.
+        private string _map;
 
         /// <summary>The server is listening and the map is loaded.</summary>
         public bool Ready { get; private set; }
@@ -118,6 +120,20 @@ namespace GAUNTLET.Networking
                 Fail($"map '{_options.Map}' is not in this build.");
                 yield break;
             }
+            foreach (string poolMap in _options.MapPool)
+            {
+                if (!LobbyRules.IsPlayableMap(poolMap, Application.CanStreamedLevelBeLoaded))
+                {
+                    Fail($"-mappool map '{poolMap}' is not a playable map in this build.");
+                    yield break;
+                }
+            }
+            _map = lobby.ServerPickNextMap(null);
+            if (_map == null)
+            {
+                Fail($"no map in this build fits -map {LobbyRules.MapLabel(lobby.Settings)}.");
+                yield break;
+            }
             if (_options.LobbyMode && !Lobby.HubAvailable)
             {
                 Fail($"-lobby needs the hub scene '{LobbyRules.HubSceneName}', which is not in this build.");
@@ -172,7 +188,7 @@ namespace GAUNTLET.Networking
 
             // A global scene: every client that connects is told to load it, and the menu
             // scene this process started in is unloaded.
-            SceneLookupData lookup = new SceneLookupData(_options.Map);
+            SceneLookupData lookup = new SceneLookupData(_map);
             SceneLoadData load = new SceneLoadData(lookup);
             load.ReplaceScenes = ReplaceOption.All;
             load.PreferredActiveScene = new PreferredScene(lookup);
@@ -183,14 +199,14 @@ namespace GAUNTLET.Networking
                 yield return null;
             _manager.SceneManager.OnLoadEnd -= onLoadEnd;
 
-            if (!UnitySceneManager.GetSceneByName(_options.Map).isLoaded)
+            if (!UnitySceneManager.GetSceneByName(_map).isLoaded)
             {
-                Fail($"map '{_options.Map}' did not load.");
+                Fail($"map '{_map}' did not load.");
                 yield break;
             }
 
             // No lobby phase: whoever connects is spawned into the match.
-            lobby.ServerBeginMatch(UnitySceneManager.GetSceneByName(_options.Map));
+            lobby.ServerBeginMatch(UnitySceneManager.GetSceneByName(_map));
             FinishStart(lobby, transport);
         }
 
@@ -219,7 +235,7 @@ namespace GAUNTLET.Networking
                       $"password={(lobby.ServerHasPassword ? "set" : "none")}, diagnostics={(diagnostics ? "on" : "off")}, " +
                       $"editorClients={(_options.AllowMismatch ? "allowed" : "refused")}.");
             string mode = _options.LobbyMode ? $"lobby (hub {LobbyRules.HubSceneName}, owner starts the match)" : "match";
-            Debug.Log($"[DedicatedServer] Ready. name='{rules.name}', build={BuildIdentity.Id}, port={transport.GetPort()} (UDP), mode={mode}, map={_options.Map}, " +
+            Debug.Log($"[DedicatedServer] Ready. name='{rules.name}', build={BuildIdentity.Id}, port={transport.GetPort()} (UDP), mode={mode}, map={(_options.LobbyMode ? LobbyRules.MapLabel(rules) : _map)}, " +
                       $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={rules.maxPlayers}, " +
                       $"teams={(LobbyRules.TeamsEnabled(rules.teamCount) ? rules.teamCount.ToString() : "free-for-all")}, " +
                       $"friendlyFire={rules.friendlyFire}, palette={rules.palette}, " +

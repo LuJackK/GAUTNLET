@@ -266,16 +266,20 @@ namespace GAUNTLET.UI
             }
 
             title.text = settings.name;
-            subtitle.text = $"{settings.map}   ·   {lobby.Players.Count} / {settings.maxPlayers} players   ·   " +
+            // The map being played once the server has picked it, the lobby's choice until then.
+            string mapText = string.IsNullOrEmpty(lobby.CurrentMap)
+                ? LobbyRules.MapLabel(settings)
+                : settings.mapMode == MapMode.Specific ? lobby.CurrentMap : $"{lobby.CurrentMap} (random pick)";
+            subtitle.text = $"{mapText}   ·   {lobby.Players.Count} / {settings.maxPlayers} players   ·   " +
                             (teams ? $"{settings.teamCount} teams" : "Free-for-all") +
                             (inMatch ? "   ·   match in progress" : string.Empty);
 
-            MenuUi.SetButtonText(mapButton, $"Map: {settings.map}");
+            MenuUi.SetButtonText(mapButton, $"Map: {LobbyRules.MapLabel(settings)}");
             MenuUi.SetButtonText(maxPlayersButton, $"Max players: {settings.maxPlayers}");
             MenuUi.SetButtonText(teamsButton, teams ? $"Teams: {settings.teamCount}" : "Teams: off (free-for-all)");
             MenuUi.SetButtonText(friendlyFireButton, $"Friendly fire: {(settings.friendlyFire ? "on" : "off")}");
             MenuUi.SetButtonText(paletteButton, $"Colours: {PlayerMaterialManager.PaletteName(settings.palette)}");
-            mapButton.interactable = editable && PlayableMaps().Count > 1;
+            mapButton.interactable = editable && MapChoices(settings).Count > 1;
             maxPlayersButton.interactable = editable;
             teamsButton.interactable = editable;
             friendlyFireButton.interactable = editable && teams;
@@ -290,7 +294,7 @@ namespace GAUNTLET.UI
 
             string ownerName = lobby.TryGetOwner(out LobbyPlayer lobbyOwner) ? lobbyOwner.name : null;
             if (lobby.Phase == LobbyPhase.Loading)
-                status.text = "Loading…";
+                status.text = string.IsNullOrEmpty(lobby.CurrentMap) ? "Loading…" : $"Loading {lobby.CurrentMap}…";
             else if (lobby.Phase == LobbyPhase.Lobby && lobby.HubEnabled && !lobby.InHub)
                 status.text = "Loading the lobby…";
             else if (inMatch)
@@ -383,27 +387,43 @@ namespace GAUNTLET.UI
 
         ///// Actions: every one a request to the server /////
 
-        /// <summary>Maps in the build's scene list, without the menu and the hub.</summary>
-        private static List<string> PlayableMaps()
+        // One step of the map button: a map, Random, or the session's pool.
+        private struct MapChoice
         {
-            var maps = new List<string>();
-            for (int i = 0; i < SceneManager.sceneCountInBuildSettings; i++)
-            {
-                string scene = Path.GetFileNameWithoutExtension(SceneUtility.GetScenePathByBuildIndex(i));
-                if (LobbyRules.IsPlayableMap(scene, null))
-                    maps.Add(scene);
-            }
-            return maps;
+            public MapMode mode;
+            public string map;
+        }
+
+        /// <summary>
+        /// What the map button steps through: every playable map in the build, then Random (when
+        /// there are two maps to pick from), then the pool if the session has one (a dedicated
+        /// server's -mappool; the screen cannot build one).
+        /// </summary>
+        private static List<MapChoice> MapChoices(LobbySettings settings)
+        {
+            var choices = new List<MapChoice>();
+            foreach (string map in Lobby.PlayableMapsInBuild())
+                choices.Add(new MapChoice { mode = MapMode.Specific, map = map });
+            if (Lobby.RandomMapsInBuild().Count > 1)
+                choices.Add(new MapChoice { mode = MapMode.Random });
+            if (settings.mapPool != null && settings.mapPool.Length > 0)
+                choices.Add(new MapChoice { mode = MapMode.Pool });
+            return choices;
         }
 
         private void CycleMap()
         {
-            List<string> maps = PlayableMaps();
-            if (maps.Count == 0)
-                return;
             LobbySettings settings = lobby.Settings;
-            int index = maps.IndexOf(settings.map);
-            settings.map = maps[(index + 1) % maps.Count];
+            List<MapChoice> choices = MapChoices(settings);
+            if (choices.Count == 0)
+                return;
+            int index = choices.FindIndex(c => c.mode == settings.mapMode &&
+                                               (c.mode != MapMode.Specific || c.map == settings.map));
+            MapChoice next = choices[(index + 1) % choices.Count];
+            settings.mapMode = next.mode;
+            // Random and the pool keep the last specific map, to come back to.
+            if (next.mode == MapMode.Specific)
+                settings.map = next.map;
             lobby.RequestSettings(settings);
         }
 

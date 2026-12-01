@@ -15,7 +15,15 @@ namespace GAUNTLET.Networking
         public bool Enabled;
         public ushort? Port;
         public int? MaxPlayers;
+        /// <summary>
+        /// The map with <see cref="MapMode.Specific"/>. With <c>-map random</c> or <c>-mappool</c> it
+        /// stays <see cref="DefaultMap"/>, the lobby's fallback choice, and the map is picked at start.
+        /// </summary>
         public string Map = DefaultMap;
+        /// <summary>Specific (<c>-map name</c>), Random (<c>-map random</c>) or Pool (<c>-mappool A,B</c>).</summary>
+        public MapMode MapMode = MapMode.Specific;
+        /// <summary>The maps of <c>-mappool</c>; empty without it.</summary>
+        public string[] MapPool = Array.Empty<string>();
         /// <summary>What the server is called in LAN searches.</summary>
         public string Name = DefaultName;
         /// <summary>0 is a free-for-all; 2 to <see cref="LobbyRules.MaxTeams"/> is teams.</summary>
@@ -45,6 +53,8 @@ namespace GAUNTLET.Networking
             {
                 name = Name,
                 map = Map,
+                mapMode = MapMode,
+                mapPool = MapPool,
                 maxPlayers = MaxPlayers ?? LobbyRules.DefaultMaxPlayers,
                 teamCount = Teams,
                 friendlyFire = FriendlyFire,
@@ -67,7 +77,7 @@ namespace GAUNTLET.Networking
             if (args == null)
                 return options;
 
-            bool lan = false, noDiscovery = false;
+            bool lan = false, noDiscovery = false, randomMap = false;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -97,6 +107,7 @@ namespace GAUNTLET.Networking
                         continue;
                     case "-port":
                     case "-map":
+                    case "-mappool":
                     case "-maxplayers":
                     case "-name":
                     case "-teams":
@@ -118,7 +129,20 @@ namespace GAUNTLET.Networking
                 switch (flag)
                 {
                     case "-map":
-                        options.Map = value;
+                        if (LobbyRules.IsRandomMapName(value))
+                            randomMap = true;
+                        else
+                            options.Map = value;
+                        break;
+                    case "-mappool":
+                        string[] pool = value.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+                        for (int p = 0; p < pool.Length; p++)
+                            pool[p] = pool[p].Trim();
+                        pool = Array.FindAll(pool, entry => entry.Length > 0);
+                        if (pool.Length == 0)
+                            options.Error = $"-mappool '{value}' names no maps (comma-separated scene names).";
+                        else
+                            options.MapPool = pool;
                         break;
                     case "-name":
                         options.Name = value;
@@ -154,6 +178,12 @@ namespace GAUNTLET.Networking
             }
 
             options.Advertise = lan && !noDiscovery;
+            if (randomMap && options.MapPool.Length > 0)
+                options.Error = "-map random and -mappool cannot be used together; -mappool is already random.";
+            else if (options.MapPool.Length > 0)
+                options.MapMode = MapMode.Pool;
+            else if (randomMap)
+                options.MapMode = MapMode.Random;
             return options;
         }
     }

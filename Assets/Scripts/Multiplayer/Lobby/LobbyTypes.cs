@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using FishNet.Broadcast;
 
 namespace GAUNTLET.Networking
@@ -40,12 +41,58 @@ namespace GAUNTLET.Networking
         /// </summary>
         public const string HubSceneName = "LobbyHub";
         public const string MenuSceneName = "MenuScreen";
+        /// <summary>Playable, but never picked at random.</summary>
+        public const string TutorialSceneName = "Tutorial";
+        /// <summary>
+        /// What the menu's map select and the dedicated server's <c>-map</c> say for
+        /// <see cref="MapMode.Random"/>, and what a random lobby shows as its map. Not a scene.
+        /// </summary>
+        public const string RandomMapName = "Random";
+        /// <summary>The most maps a pool holds; more are dropped.</summary>
+        public const int MaxMapPoolSize = 32;
+
+        public static bool IsRandomMapName(string text)
+        {
+            return text != null && string.Equals(text.Trim(), RandomMapName, StringComparison.OrdinalIgnoreCase);
+        }
 
         /// <summary>A scene a match can be played on: in the build, and neither the menu nor the hub.</summary>
         public static bool IsPlayableMap(string scene, Func<string, bool> inBuild)
         {
             return !string.IsNullOrEmpty(scene) && scene != HubSceneName && scene != MenuSceneName &&
                    (inBuild == null || inBuild(scene));
+        }
+
+        /// <summary>
+        /// A map <see cref="MapMode.Random"/> may pick: playable, not the tutorial, and not a dev
+        /// scene (anything under <c>Assets/Scenes/Dev/</c>). <paramref name="scenePath"/> is the
+        /// build list's path; null when unknown.
+        /// </summary>
+        public static bool IsRandomCandidate(string scene, string scenePath, Func<string, bool> inBuild)
+        {
+            if (!IsPlayableMap(scene, inBuild) || scene == TutorialSceneName)
+                return false;
+            return scenePath == null ||
+                   scenePath.Replace('\\', '/').IndexOf("/Scenes/Dev/", StringComparison.OrdinalIgnoreCase) < 0;
+        }
+
+        /// <summary>
+        /// The map as players should read it: the scene for <see cref="MapMode.Specific"/>,
+        /// "Random" for <see cref="MapMode.Random"/>, "Random: A, B" for a pool.
+        /// </summary>
+        public static string MapLabel(LobbySettings settings)
+        {
+            switch (settings.mapMode)
+            {
+                case MapMode.Random:
+                    return RandomMapName;
+                case MapMode.Pool:
+                    return settings.mapPool != null && settings.mapPool.Length > 0
+                        ? $"{RandomMapName}: {string.Join(", ", settings.mapPool)}"
+                        : RandomMapName;
+                default:
+                    return settings.map;
+            }
         }
 
         /// <summary>The player counts the host's lobby screen steps through.</summary>
@@ -78,13 +125,34 @@ namespace GAUNTLET.Networking
         }
     }
 
+    /// <summary>How a match's map is chosen (by <see cref="MapPicker"/>, on the server).</summary>
+    public enum MapMode : byte
+    {
+        /// <summary><see cref="LobbySettings.map"/>, every time.</summary>
+        Specific = 0,
+        /// <summary>Any map in the build that <see cref="LobbyRules.IsRandomCandidate"/> allows.</summary>
+        Random = 1,
+        /// <summary>One of <see cref="LobbySettings.mapPool"/>.</summary>
+        Pool = 2,
+    }
+
     /// <summary>The rules of a session. Set by whoever hosts it, sent to everyone in it.</summary>
     [Serializable]
     public struct LobbySettings
     {
         public string name;
-        /// <summary>Scene name of the map the match is played on.</summary>
+        /// <summary>
+        /// Scene name of the map the match is played on with <see cref="MapMode.Specific"/>. Kept
+        /// in the other modes as the choice to go back to; the map actually played is
+        /// <see cref="Lobby.CurrentMap"/>.
+        /// </summary>
         public string map;
+        public MapMode mapMode;
+        /// <summary>
+        /// Scene names <see cref="MapMode.Pool"/> picks from. Never null once sanitized. Kept when
+        /// the mode is something else, so switching back to the pool finds it again.
+        /// </summary>
+        public string[] mapPool;
         /// <summary>Connections accepted, a player host's own included.</summary>
         public int maxPlayers;
         /// <summary>0 or 1 is a free-for-all; 2 to <see cref="LobbyRules.MaxTeams"/> is teams.</summary>
@@ -109,13 +177,38 @@ namespace GAUNTLET.Networking
         {
             LobbySettings s = this;
             s.name = LobbyRules.CleanName(s.name, "GAUNTLET game");
-            s.map = s.map ?? string.Empty;
+            s.map = s.map != null ? s.map.Trim() : string.Empty;
+            if (s.mapMode != MapMode.Specific && s.mapMode != MapMode.Random && s.mapMode != MapMode.Pool)
+                s.mapMode = MapMode.Specific;
+            s.mapPool = CleanPool(s.mapPool);
+            // A pool with nothing in it would have nothing to pick from; any map will do.
+            if (s.mapMode == MapMode.Pool && s.mapPool.Length == 0)
+                s.mapMode = MapMode.Random;
             if (s.maxPlayers <= 0)
                 s.maxPlayers = LobbyRules.DefaultMaxPlayers;
             s.maxPlayers = Math.Min(s.maxPlayers, LobbyRules.MaxPlayersLimit);
             s.teamCount = s.teamCount < 2 ? 0 : Math.Min(s.teamCount, LobbyRules.MaxTeams);
             s.palette = Math.Max(0, s.palette);
             return s;
+        }
+
+        // Trimmed, without blanks, the menu, the hub or repeats, at most MaxMapPoolSize. Whether
+        // each one is in the build is the server's check (Lobby), which knows the build.
+        private static string[] CleanPool(string[] pool)
+        {
+            if (pool == null || pool.Length == 0)
+                return Array.Empty<string>();
+            var clean = new List<string>(Math.Min(pool.Length, LobbyRules.MaxMapPoolSize));
+            foreach (string entry in pool)
+            {
+                string scene = entry != null ? entry.Trim() : null;
+                if (!LobbyRules.IsPlayableMap(scene, null) || clean.Contains(scene))
+                    continue;
+                clean.Add(scene);
+                if (clean.Count == LobbyRules.MaxMapPoolSize)
+                    break;
+            }
+            return clean.ToArray();
         }
     }
 
@@ -149,6 +242,11 @@ namespace GAUNTLET.Networking
         public bool inHub;
         /// <summary>This session has a hub: Return to lobby is possible.</summary>
         public bool hubEnabled;
+        /// <summary>
+        /// The map being loaded or played, as the server resolved it (a random pick shows the
+        /// scene here). Empty in the lobby phase.
+        /// </summary>
+        public string currentMap;
     }
 
     public enum LobbyRequestKind : byte

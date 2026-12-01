@@ -41,7 +41,8 @@ Each of `Gameplay`, `Multiplayer`, `Shared` and `UI` has an `AGENTS.md` with the
 
 - The NetworkManager is a prefab in `Resources`, created on demand by `GameSession.EnsureNetworkManager()`. No scene contains one. To change the player prefab, edit the PlayerSpawner on that prefab.
 - A map is a scene with `SpawnPoint` objects. It needs no player, camera, EventSystem or bootstrap object. Press Play with it open and you are hosting it alone. A spawn point's `Team` (0 to 3) reserves it for that team in a team match; -1 is open to anyone. A map with no team points spawns everyone anywhere. A player who leaves the map's blast zone (`BlastZone`) respawns; a map without one gets one fitted around its level geometry (`MOVEMENT.md`, "Blast zones").
-- To make a map hostable from the menu, add it to the build's scene list and to `MapSelectScreen` on the `MenuController` object in `MenuScreen`. The lobby owner's map button cycles through every scene in the build's list except `MenuScreen` and `LobbyHub`.
+- To make a map hostable from the menu, add it to the build's scene list and to `MapSelectScreen` on the `MenuController` object in `MenuScreen`. The lobby owner's map button cycles through every scene in the build's list except `MenuScreen` and `LobbyHub`, then **Random**, then the session's pool if it has one (`-mappool`).
+- **Random** (on the map button, and as a card in the menu's map select) lets the server pick the map when the match starts (`MapPicker`): any map in the build except `Tutorial` and anything under `Assets/Scenes/Dev/`, never the map just played while there is another. A pool does the same from a chosen list. The lobby, and the Join list, show "Random" until the match loads, then the map picked. Every map can take any number of players (players share spawn points), so the pick does not look at the player or team count.
 - `LobbyHub` (`Assets/Scenes/Maps/`) is built by **GAUNTLET > Blockout > Rebuild Lobby Hub**, or `-executeMethod BlockoutKit.BuildLobbyHubBatch`: a walled square with a stage, corner platforms, boxes, a bounce pad and two spawn points per team on each side. It is in the build's scene list but not in the map select list.
 - Escape opens the overlay everywhere (Resume, Main Menu, Quit; in the main menu just Resume and Quit; Return to lobby for the lobby owner during a match). Tab opens the lobby overlay in the hub and during a match.
 
@@ -82,7 +83,8 @@ Builds/Server-Windows/GAUTNLET.exe -batchmode -nographics -server -logFile - -po
 |---|---|---|
 | `-server` | | Required, except in a Unity Dedicated Server build |
 | `-port <n>` | 7770 (the transport's) | UDP port to listen on |
-| `-map <scene>` | `Map1` | Must be a scene in the build |
+| `-map <scene>` | `Map1` | Must be a scene in the build. `-map random`: the server picks a map from the build at start (and for each later match in `-lobby`, never the same one twice in a row) |
+| `-mappool <A,B,...>` | none | Comma-separated maps to pick from at random, as `-map random` does. Every one must be a playable scene in the build. Not together with `-map random` |
 | `-maxplayers <n>` | 8 | 1 to 32 |
 | `-name <text>` | `GAUNTLET server` | Name shown in LAN searches |
 | `-teams <n>` | 0 (free-for-all) | 0, or 2 to 4 |

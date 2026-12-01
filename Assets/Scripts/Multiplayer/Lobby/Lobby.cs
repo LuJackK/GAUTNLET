@@ -59,6 +59,9 @@ namespace GAUNTLET.Networking
         private bool _useHub;
         private bool _ownersEnabled = true;
         private int _lastOwnerId = -1;
+        private readonly MapPicker _mapPicker = new MapPicker();
+        // The last map a match was played on, so a random pick does not repeat it.
+        private string _lastMap;
 
         /// <summary>The lobby, created if this process does not have one yet.</summary>
         public static Lobby Instance
@@ -104,6 +107,13 @@ namespace GAUNTLET.Networking
         public bool InHub { get; private set; }
         /// <summary>This session plays its lobby phase in the hub, so Return to lobby exists. Known on every peer.</summary>
         public bool HubEnabled { get; private set; }
+        /// <summary>
+        /// The map being loaded or played, as the server resolved it: with Random or a pool, the
+        /// scene that was picked. Empty in the lobby phase. Known on every peer.
+        /// </summary>
+        public string CurrentMap { get; private set; } = string.Empty;
+        /// <summary>Server only: the map the last match was played on, empty before the first.</summary>
+        public string LastMap => _lastMap ?? string.Empty;
         /// <summary>
         /// Server only: characters may exist now. In a match, and in the lobby phase while the
         /// hub is up. Not while a scene is loading.
@@ -288,16 +298,66 @@ namespace GAUNTLET.Networking
             if (!IsServer || Phase != LobbyPhase.Lobby)
                 return false;
 
-            string map = _settings.map;
+            string map = ServerPickNextMap(_lastMap);
+            if (map == null)
+            {
+                Debug.LogError($"Lobby: no playable map for '{LobbyRules.MapLabel(_settings)}' in the build's scene list; the match cannot start.");
+                return false;
+            }
+            return ServerStartMatch(map);
+        }
+
+        /// <summary>
+        /// <see cref="ServerStartMatch()"/> on a map already chosen, for instance by
+        /// <see cref="ServerPickNextMap"/>. False for a scene that is not a playable map in the build.
+        /// </summary>
+        public bool ServerStartMatch(string map)
+        {
+            if (!IsServer || Phase != LobbyPhase.Lobby)
+                return false;
             if (!LobbyRules.IsPlayableMap(map, Application.CanStreamedLevelBeLoaded))
             {
                 Debug.LogError($"Lobby: map '{map}' is not a playable scene in the build's scene list; the match cannot start.");
                 return false;
             }
 
-            Debug.Log($"[Lobby] Starting the match on {map}.");
+            string how = _settings.mapMode == MapMode.Specific ? string.Empty : $" (picked from {LobbyRules.MapLabel(_settings)})";
+            Debug.Log($"[Lobby] Starting the match on {map}{how}.");
             _loadRoutine = StartCoroutine(LoadPlayScene(map, toMatch: true));
             return true;
+        }
+
+        /// <summary>
+        /// Server only: the map the next match or round should be played on, under the session's
+        /// map mode. Specific: always its map. Random or a pool: a random one of them, not
+        /// <paramref name="previous"/> while there is another choice. Null when nothing in the
+        /// build fits. Does not load anything; pass the result to whatever changes the scene.
+        /// </summary>
+        /// <param name="previous">The map just played; <see cref="LastMap"/> is the usual value.</param>
+        public string ServerPickNextMap(string previous)
+        {
+            List<string> candidates = MapPicker.Candidates(_settings, RandomMapsInBuild(), Application.CanStreamedLevelBeLoaded);
+            return _mapPicker.Pick(candidates, previous);
+        }
+
+        /// <summary>Every playable map in the build's scene list, in build order.</summary>
+        public static List<string> PlayableMapsInBuild() => MapsInBuild(randomOnly: false);
+
+        /// <summary>The maps <see cref="MapMode.Random"/> picks from: playable, not the tutorial, not a dev scene.</summary>
+        public static List<string> RandomMapsInBuild() => MapsInBuild(randomOnly: true);
+
+        private static List<string> MapsInBuild(bool randomOnly)
+        {
+            var maps = new List<string>();
+            for (int i = 0; i < UnitySceneManager.sceneCountInBuildSettings; i++)
+            {
+                string path = SceneUtility.GetScenePathByBuildIndex(i);
+                string scene = System.IO.Path.GetFileNameWithoutExtension(path);
+                bool fits = randomOnly ? LobbyRules.IsRandomCandidate(scene, path, null) : LobbyRules.IsPlayableMap(scene, null);
+                if (fits && !maps.Contains(scene))
+                    maps.Add(scene);
+            }
+            return maps;
         }
 
         /// <summary>
@@ -321,6 +381,8 @@ namespace GAUNTLET.Networking
             PlaySceneLeaving?.Invoke();
             PlayScene = default;
             InHub = false;
+            // Everyone sees which map is coming while it loads.
+            CurrentMap = toMatch ? sceneName : string.Empty;
             SetPhaseServer(LobbyPhase.Loading);
 
             NetworkManager manager = Manager;
@@ -354,6 +416,7 @@ namespace GAUNTLET.Networking
             if (!scene.isLoaded)
             {
                 Debug.LogError($"Lobby: '{sceneName}' did not load.");
+                CurrentMap = string.Empty;
                 if (toMatch && _useHub)
                     _loadRoutine = StartCoroutine(LoadPlayScene(LobbyRules.HubSceneName, toMatch: false));
                 else
@@ -371,6 +434,7 @@ namespace GAUNTLET.Networking
         {
             PlayScene = hub;
             InHub = true;
+            CurrentMap = string.Empty;
             Phase = LobbyPhase.Lobby;
             ServerBroadcastState();
             PlaySceneReady?.Invoke();
@@ -387,6 +451,8 @@ namespace GAUNTLET.Networking
             InHub = false;
             if (string.IsNullOrEmpty(_settings.map))
                 _settings.map = scene.name;
+            CurrentMap = scene.name;
+            _lastMap = scene.name;
             Phase = LobbyPhase.InMatch;
             if (IsServer)
             {
@@ -480,6 +546,7 @@ namespace GAUNTLET.Networking
                     LobbySettings requested = request.settings;
                     if (!LobbyRules.IsPlayableMap(requested.map, Application.CanStreamedLevelBeLoaded))
                         requested.map = _settings.map;
+                    requested.mapPool = PlayableOnly(requested.mapPool);
                     ServerApplySettings(requested);
                     return true;
 
@@ -502,6 +569,18 @@ namespace GAUNTLET.Networking
                     return ServerKick(request.value, $"You were removed from the lobby by {by}.");
             }
             return false;
+        }
+
+        // A requested pool, without the scenes this build cannot load.
+        private static string[] PlayableOnly(string[] pool)
+        {
+            if (pool == null)
+                return null;
+            var playable = new List<string>(pool.Length);
+            foreach (string map in pool)
+                if (LobbyRules.IsPlayableMap(map, Application.CanStreamedLevelBeLoaded))
+                    playable.Add(map);
+            return playable.ToArray();
         }
 
         private void OnServerConnectionState(ServerConnectionStateArgs args)
@@ -591,6 +670,7 @@ namespace GAUNTLET.Networking
                 players = _roster.ToArray(),
                 inHub = InHub,
                 hubEnabled = _useHub,
+                currentMap = CurrentMap,
             });
             UpdateAdvertisement();
             Changed?.Invoke();
@@ -623,7 +703,8 @@ namespace GAUNTLET.Networking
             {
                 id = _serverId,
                 name = _settings.name,
-                map = _settings.map,
+                // The map being played once there is one; before that the lobby's choice ("Random").
+                map = string.IsNullOrEmpty(CurrentMap) ? LobbyRules.MapLabel(_settings) : CurrentMap,
                 players = _roster.Count,
                 maxPlayers = _settings.maxPlayers,
                 teamCount = _settings.teamCount,
@@ -647,6 +728,8 @@ namespace GAUNTLET.Networking
             _useHub = false;
             _ownersEnabled = true;
             _lastOwnerId = -1;
+            _lastMap = null;
+            CurrentMap = string.Empty;
             ServerInputGuard.Clear();
             _roster.Clear();
             _settings = LobbySettings.Default(null);
@@ -735,6 +818,7 @@ namespace GAUNTLET.Networking
             Phase = state.phase;
             InHub = state.inHub;
             HubEnabled = state.hubEnabled;
+            CurrentMap = state.currentMap ?? string.Empty;
             _roster.Replace(state.players);
             Changed?.Invoke();
         }
