@@ -712,6 +712,30 @@ public class StaminaUI : MonoBehaviour
         rect.localRotation = Quaternion.identity;
     }
 
+    // Text that fills its parent, inset left and right (was MenuUi.CreateChildText, from the old uGUI menus).
+    private static TextMeshProUGUI CreateHudText(Transform parent, string name, float fontSize,
+                                                 TextAlignmentOptions alignment, float sidePadding)
+    {
+        GameObject textObject = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+        textObject.transform.SetParent(parent, false);
+        RectTransform rect = (RectTransform)textObject.transform;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = new Vector2(sidePadding, 0f);
+        rect.offsetMax = new Vector2(-sidePadding, 0f);
+
+        TextMeshProUGUI text = textObject.GetComponent<TextMeshProUGUI>();
+        text.alignment = alignment;
+        text.color = Color.white;
+        text.fontSize = fontSize;
+        text.enableAutoSizing = true;
+        text.fontSizeMin = Mathf.Min(12f, fontSize);
+        text.fontSizeMax = fontSize;
+        text.overflowMode = TextOverflowModes.Ellipsis;
+        text.raycastTarget = false;
+        return text;
+    }
+
     private void ClearChildren(Transform parent)
     {
         if (parent == null)
@@ -759,29 +783,5 @@ internal sealed class PlayerVitalsHudBootstrap : MonoBehaviour
 
         GameObject hudObject = new GameObject("Player Vitals HUD");
         hudObject.AddComponent<StaminaUI>();
-    }
-
-    // Text that fills its parent, inset left and right (was MenuUi.CreateChildText, from the old uGUI menus).
-    private static TextMeshProUGUI CreateHudText(Transform parent, string name, float fontSize,
-                                                 TextAlignmentOptions alignment, float sidePadding)
-    {
-        GameObject textObject = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
-        textObject.transform.SetParent(parent, false);
-        RectTransform rect = (RectTransform)textObject.transform;
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = new Vector2(sidePadding, 0f);
-        rect.offsetMax = new Vector2(-sidePadding, 0f);
-
-        TextMeshProUGUI text = textObject.GetComponent<TextMeshProUGUI>();
-        text.alignment = alignment;
-        text.color = Color.white;
-        text.fontSize = fontSize;
-        text.enableAutoSizing = true;
-        text.fontSizeMin = Mathf.Min(12f, fontSize);
-        text.fontSizeMax = fontSize;
-        text.overflowMode = TextOverflowModes.Ellipsis;
-        text.raycastTarget = false;
-        return text;
     }
 }

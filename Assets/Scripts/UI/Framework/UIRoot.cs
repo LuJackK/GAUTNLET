@@ -4,6 +4,7 @@ using GAUNTLET.Networking;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
+using Cursor = UnityEngine.Cursor;
 
 namespace GAUNTLET.UI
 {
