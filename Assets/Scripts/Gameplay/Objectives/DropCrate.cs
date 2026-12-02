@@ -331,7 +331,7 @@ namespace GAUNTLET.Gameplay.Objectives
 
             // Same scene as the crate, so the connections that see the crate see the pickup.
             if (instance.transform.parent == null && instance.scene != gameObject.scene)
-                SceneManager.MoveGameObjectToScene(instance, gameObject.scene);
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(instance, gameObject.scene);
 
             if (networkObject != null)
                 ServerManager.Spawn(networkObject);

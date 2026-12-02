@@ -10,6 +10,8 @@ public sealed class UITextureImportRules : AssetPostprocessor
 {
     private static readonly string[] Folders = { "Assets/Resources/UI/", "Assets/UI/" };
 
+    public override uint GetVersion() => 1;
+
     private void OnPreprocessTexture()
     {
         bool ui = false;
@@ -20,6 +22,7 @@ public sealed class UITextureImportRules : AssetPostprocessor
 
         var importer = (TextureImporter)assetImporter;
         importer.textureType = TextureImporterType.Default;
+        importer.textureShape = TextureImporterShape.Texture2D;
         importer.mipmapEnabled = false;
         importer.textureCompression = TextureImporterCompression.Uncompressed;
         importer.wrapMode = UnityEngine.TextureWrapMode.Clamp;
