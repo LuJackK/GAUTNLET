@@ -47,6 +47,19 @@ Prefabs are in `Assets/Prefabs/Pickups/`, materials in `Assets/Art/Materials/Pic
 
 The gym (`Assets/Scenes/Dev/BlockoutGym.unity`) has a PICKUPS station: one spawn point per definition, in a row at the back of the level (the far end of the floor from the spawns), respawning 3 s after being taken. `GAUNTLET > Blockout > Add Pickup Station To Open Scene` rebuilds it from the definitions in the project, so run it again after adding a pickup.
 
+## Map point pads
+
+Prefabs in `Assets/Prefabs/MapPoints/` to drop into a map, built by **GAUNTLET > Map Points > Build Map Point Prefabs** (`Assets/Editor/MapPoints/MapPointPadBuilder.cs`) from one pad model with four floor colours (`Assets/Art/Models/MapPoints/`). The root is the ground the pad stands on; the pad is about 2.5 m across, has no collider, and its base sinks into the floor.
+
+| Prefab | Is | Pool (random) |
+|---|---|---|
+| `SpawnPad_Green` | a `SpawnPoint` (team -1; set it per pad for team maps) | |
+| `ItemPad_White` | a `PickupSpawnLocation`, every 20 s | Health, Stamina Regen, Max Stamina, Jetpack |
+| `ItemPad_Red` | a `PickupSpawnLocation`, every 25 s | Fast Melee, Shield Pierce, Parry Break |
+| `ItemPad_Blue` | a `PickupSpawnLocation`, every 25 s | Shield, Parry Boost |
+
+The pickup appears 1 m above the pad (the `ItemPoint` child). Pools and intervals are a first guess: edit them on the prefabs (or a single instance). The builder only makes prefabs that are missing, so it does not overwrite them.
+
 ## Buffs
 
 The six ability pickups all use `BuffPickupEffectDefinition`. Each buff is state in `MoveData`, so it is predicted, reconciled and rolled back with the player. The rules are in `Player/Movement/PickupBuffs.cs`.
