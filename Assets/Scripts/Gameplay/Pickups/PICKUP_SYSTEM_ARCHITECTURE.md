@@ -80,3 +80,13 @@ Any other effect: subclass `PickupEffectDefinition`. Change the player through `
 ## Multiplayer prefab rules
 
 A pickup prefab needs `PickupWorldItem`, a `NetworkObject`, and a model. It has to be listed in `Assets/DefaultPrefabObjects.asset`; FishNet's generator does that when the prefab is imported, and the builder forces it. FishNet shows a networked object only to connections that are in the object's scene. The director moves each pickup into its spawn location's scene, and when a map is played directly (Play pressed with the map open) `GameSession` puts each connection in the map scene; without that the host spawns pickups it cannot see. A client cannot tell pickups apart by their definition (only the host has it), so each pickup needs its own prefab for the look.
+
+## Drop crates (prototype)
+
+`Gameplay/Objectives/`: a first pass at the drop crate and the punchable objective with the parry rule (`docs/GAME_DIRECTION.md`, "On-stage objectives and power-ups"), to try the feel. Tuning is on `Assets/Prefabs/Objectives/DropCrate.prefab`.
+
+- `DropCrateDirector` (one per map) drops a crate every 10 to 16 s at a random spot in its box, onto the highest flat surface there, at most one at a time. Its context menu has **Drop Now** while playing. **GAUNTLET > Objectives > Add Drop Crate Zone To Open Scene** adds one fitted to the level; the gym has one.
+- `DropCrate`: a red marker on the ground fills up for 2 s while the crate hangs 18 m above, then it falls (0.45 s). Anyone under it when it lands is thrown outward (`NetworkedCharacter.WorldHitServer`: Knockback mode adds 18% and launches through `LaunchServer`; Health mode takes 2 health; a shield absorbs it, a parry does not).
+- Landed, it takes 4 punches (one per lunge) and then drops a random pickup from its pool, claimed as usual. It vanishes unbroken after 45 s.
+- Guarding: when a punch lands on the crate, any enemy of the attacker who is parrying within 2.5 m of it parries the punch as if it had hit them (`NetworkedCharacter.TryParryPunchForObjectiveServer`): the crate takes nothing and the attacker takes the reflect. Parry Break goes through and ends the guard's parry. Team-mates never block each other.
+- All of it is host-only, like hits and pickups; nothing is in `MoveData`. The crate is not solid by default (`solidWhenLanded`), because replay assumes static world geometry.

@@ -208,7 +208,7 @@ This runs alongside the gameplay work below, not after it:
 2. **Stage basics.** One-way platforms, ledges, blast zone visuals, damage colour on names. Rework one map into a stage.
 3. **Stocks and rounds.** 3-stock elimination, round end, map change between rounds, in free-for-all and teams.
 4. **Rocket fist.** Replace or join the experimental rocket.
-5. **Stage objectives.** Spawn pads, then drop crates, then punchable objectives with the parry rule.
+5. **Stage objectives.** Spawn pads, then drop crates, then punchable objectives with the parry rule. A prototype of the drop crate as a punchable with the parry rule is in `Gameplay/Objectives/` (December 2026; `PICKUP_SYSTEM_ARCHITECTURE.md`, "Drop crates").
 6. **Between-round builds.** Augments first, loadouts once there is enough to choose from.
 7. **New abilities** through augments and power-ups, starting with slam down.
 

@@ -708,6 +708,64 @@ namespace Fragsurf.Movement {
             return true;
         }
 
+        /// <summary>
+        /// A hit from the world, not a player (a drop crate landing on someone). A shield takes it;
+        /// a parry does not. Knockback mode: adds <paramref name="percent"/> and launches through
+        /// the same path as a real hit. Health mode: takes <paramref name="damage"/>. Server only.
+        /// </summary>
+        [Server]
+        public bool WorldHitServer(float percent, int damage, float launchBase, float launchScaling, Vector3 direction, string source) {
+            if (!IsServerInitialized || _respawnRoutineRunning || _character == null)
+                return false;
+
+            if (_character.TryAbsorbHitWithShield())
+                return true;
+
+            if (IsKnockbackMode) {
+                _damagePercent.Value = KnockbackMath.AddPercent(_damagePercent.Value, percent);
+                LaunchServer(_damagePercent.Value, launchBase, launchScaling, direction, 1f, source);
+                return true;
+            }
+
+            int nextHealth = Mathf.Max(0, _currentHealth.Value - Mathf.Max(0, damage));
+            _currentHealth.Value = nextHealth;
+            if (nextHealth <= 0)
+                StartRespawnRoutineServer();
+            return true;
+        }
+
+        /// <summary>
+        /// Objectives: this player is guarding something <paramref name="attacker"/> just punched.
+        /// If this player is parrying, the punch is parried as if it had hit them: the attacker
+        /// takes the reflect (launched away from this player in Knockback mode). A parry-breaking
+        /// punch ends the parry instead and goes through. Team-mates do not block each other.
+        /// True when the punch was parried. Server only.
+        /// </summary>
+        [Server]
+        public bool TryParryPunchForObjectiveServer(NetworkedCharacter attacker) {
+            if (!IsServerInitialized || _respawnRoutineRunning || _character == null || !_character.IsParrying)
+                return false;
+            if (attacker == null || attacker == this || attacker._character == null || IsTeamMate(attacker))
+                return false;
+
+            if (attacker._character.PunchBreaksParry) {
+                _character.BreakParry();
+                return false;
+            }
+
+            _character.MarkParrySuccess();
+            attacker._character.MarkGotParried();
+            attacker.ApplyDamageFromHitboxServer(attacker._character.meleeHitbox, "objective-parry-reflect", reflectedBy: this);
+            return true;
+        }
+
+        // Same team in a team game, whatever the friendly fire rule.
+        private bool IsTeamMate(NetworkedCharacter other) {
+            if (other == null || other == this || _team.Value < 0 || other._team.Value != _team.Value)
+                return false;
+            return Lobby.TryGetInstance(out Lobby lobby) && LobbyRules.TeamsEnabled(lobby.Settings.teamCount);
+        }
+
         private static NetworkedCharacter ResolveHitboxOwner(Hitbox hitbox) {
             return hitbox != null ? hitbox.GetComponentInParent<NetworkedCharacter>() : null;
         }
