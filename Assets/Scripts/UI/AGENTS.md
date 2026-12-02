@@ -12,7 +12,9 @@ Menus, overlays and HUD. Menus and overlays are **UI Toolkit**, styled by the **
 | `Menu/` | Scene glue for `MenuScreen`: `MenuController` (opens the main menu, runs Host / Join / Test server / Tutorial through `GameSession`) and `MapCatalog` (the hostable maps and their preview images, set in the Inspector). |
 | `Hud/` | uGUI readouts on the player: `StaminaUI`, `Speedometer` (`VelocityDisplay`), `PlayerHealthBillboard`, `DamageHeat`, `KnockbackTestPanel` (gym dev tool, OnGUI). |
 
-Assets: `Assets/UI/ArenaUI/` (kit styles, placeholder art, `ASSETS.md` for artists), `Assets/UI/Gauntlet/Gauntlet.uss` (the game's own layer, `g-` classes), `Assets/Resources/UI/GauntletTheme.tss` (the theme: Unity's defaults, the kit, then Gauntlet.uss), `Assets/Resources/UI/Sounds/` (UI sounds, loaded by name). `Assets/Editor/UI/UITextureImportRules.cs` imports everything under `Assets/UI/` without mipmaps or compression.
+Assets: `Assets/UI/ArenaUI/` (kit styles, placeholder art, `ASSETS.md` for artists), `Assets/UI/Gauntlet/Gauntlet.uss` (the game's own layer, `g-` classes), `Assets/Resources/UI/GauntletTheme.tss` (the theme: Unity's defaults, the kit, then Gauntlet.uss), `Assets/Resources/UI/Art/` (the kit's frames and icons) and `Assets/Resources/UI/Sounds/` (UI sounds), both loaded by name. `Assets/Editor/UI/UITextureImportRules.cs` imports the UI textures without mipmaps or compression.
+
+Images in USS use `resource("UI/Art/Icons/play")` (a path under a `Resources` folder, no extension), never `url()`: a `url()` is resolved when the sheet is imported, and on a fresh clone that can leave Unity's yellow warning placeholder in place of the image.
 
 ## How it works
 

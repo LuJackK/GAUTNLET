@@ -8,7 +8,7 @@ The menu style kit the game's UI is built from: design tokens, component styles,
 | `Styles/ArenaComponents.uss` | Every component, `au-` classes. |
 | `Styles/ArenaIcons.uss` | One class per icon: `au-icon au-icon--ready`. |
 | `Styles/ArenaFonts.uss` | Font rules, commented out until the fonts are added (`Fonts/README.txt`). |
-| `Art/Placeholder/` | 9-slice frames (`Frames/`) and 29 icons (`Icons/`), white, tinted at runtime. |
+| (art) | Lives in `Assets/Resources/UI/Art/` (`Frames/`, `Icons/`): 9-slice frames and 29 icons, white, tinted at runtime. The sheets load them with `resource("UI/Art/...")`. |
 | `ASSETS.md` | What an artist and a sound designer should replace, with sizes and priorities. |
 
 Elsewhere in the project:
@@ -19,8 +19,8 @@ Elsewhere in the project:
 - The game's own styles on top: `Assets/UI/Gauntlet/Gauntlet.uss`.
 - How screens are built from it: `Assets/Scripts/UI/AGENTS.md`.
 
-Not taken from the package: its sample screens (UXML), the demo script, `ArenaTheme` and `ArenaUISounds` (`UIRoot` and `UISounds` do their jobs), `ArenaKeyBind` (the settings screen captures keys and mouse buttons through `UIRoot.CaptureKey`), and the placeholder map thumbnails.
+Not taken from the package: its sample screens (UXML), the demo script, `ArenaTheme` and `ArenaUISounds` (`UIRoot` and `UISounds` do their jobs), `ArenaKeyBind` (the settings screen captures keys and mouse buttons through `UIRoot.CaptureKey`), and the placeholder map thumbnails. Fonts, once added, can stay `url()`: only images were affected.
 
-Changes to the kit's files: style `url()` paths are one level shorter (`../Art/`), and `ArenaChrome.Apply` does not register its menu-button callbacks twice. Keep further changes out of the kit's files where possible: override in `Gauntlet.uss`, extend controls with partial classes.
+Changes to the kit's files: images are referenced with `resource()` from `Assets/Resources/UI/Art/` instead of `url()` (a `url()` is resolved when the sheet is imported, and on a fresh clone that left Unity's yellow warning placeholder in place of every image), and `ArenaChrome.Apply` does not register its menu-button callbacks twice. Keep further changes out of the kit's files where possible: override in `Gauntlet.uss`, extend controls with partial classes.
 
-Replacing art: keep the file name, size and slicing (`ASSETS.md`). The editor import rule `Assets/Editor/UI/UITextureImportRules.cs` imports everything under `Assets/UI/` without mipmaps or compression.
+Replacing art: keep the file name, size and slicing (`ASSETS.md`). The editor import rule `Assets/Editor/UI/UITextureImportRules.cs` imports them without mipmaps or compression. In this project the placeholder files are in `Assets/Resources/UI/Art/` and `Assets/Resources/UI/Sounds/`.

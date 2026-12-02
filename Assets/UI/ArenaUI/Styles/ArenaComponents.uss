@@ -64,17 +64,17 @@
 
 /* ---------- frames ---------- */
 .au-frame-sm, .au-iconbtn, .au-switch, .au-selector, .au-bind, .au-input-frame, .au-avatar, .au-tab {
-    background-image: url("../Art/Placeholder/Frames/frame-fill-sm.png");
+    background-image: resource("UI/Art/Frames/frame-fill-sm");
     -unity-slice-left: 6; -unity-slice-top: 6; -unity-slice-right: 6; -unity-slice-bottom: 6;
     -unity-background-image-tint-color: rgba(0, 0, 0, 0);
 }
 .au-frame-md, .au-btn {
-    background-image: url("../Art/Placeholder/Frames/frame-fill-md.png");
+    background-image: resource("UI/Art/Frames/frame-fill-md");
     -unity-slice-left: 12; -unity-slice-top: 12; -unity-slice-right: 12; -unity-slice-bottom: 12;
     -unity-background-image-tint-color: rgba(0, 0, 0, 0);
 }
 .au-frame-lg, .au-dialog, .au-thumb-frame {
-    background-image: url("../Art/Placeholder/Frames/frame-fill-lg.png");
+    background-image: resource("UI/Art/Frames/frame-fill-lg");
     -unity-slice-left: 20; -unity-slice-top: 20; -unity-slice-right: 20; -unity-slice-bottom: 20;
     -unity-background-image-tint-color: rgba(0, 0, 0, 0);
 }
@@ -86,14 +86,14 @@
     transition-property: -unity-background-image-tint-color;
     transition-duration: 80ms;
 }
-.au-edge-sm { background-image: url("../Art/Placeholder/Frames/frame-edge-sm.png"); -unity-slice-left: 6; -unity-slice-top: 6; -unity-slice-right: 6; -unity-slice-bottom: 6; }
-.au-edge-md { background-image: url("../Art/Placeholder/Frames/frame-edge-md.png"); -unity-slice-left: 12; -unity-slice-top: 12; -unity-slice-right: 12; -unity-slice-bottom: 12; }
-.au-edge-lg { background-image: url("../Art/Placeholder/Frames/frame-edge-lg.png"); -unity-slice-left: 20; -unity-slice-top: 20; -unity-slice-right: 20; -unity-slice-bottom: 20; }
+.au-edge-sm { background-image: resource("UI/Art/Frames/frame-edge-sm"); -unity-slice-left: 6; -unity-slice-top: 6; -unity-slice-right: 6; -unity-slice-bottom: 6; }
+.au-edge-md { background-image: resource("UI/Art/Frames/frame-edge-md"); -unity-slice-left: 12; -unity-slice-top: 12; -unity-slice-right: 12; -unity-slice-bottom: 12; }
+.au-edge-lg { background-image: resource("UI/Art/Frames/frame-edge-lg"); -unity-slice-left: 20; -unity-slice-top: 20; -unity-slice-right: 20; -unity-slice-bottom: 20; }
 /* focus: ArenaChrome toggles .is-focus on the framed element when it or a child has focus */
 .is-focus > .au-edge { -unity-background-image-tint-color: var(--highlight); }
-.is-focus > .au-edge-sm { background-image: url("../Art/Placeholder/Frames/frame-edge-sm-thick.png"); }
-.is-focus > .au-edge-md { background-image: url("../Art/Placeholder/Frames/frame-edge-md-thick.png"); }
-.is-focus > .au-edge-lg { background-image: url("../Art/Placeholder/Frames/frame-edge-lg-thick.png"); }
+.is-focus > .au-edge-sm { background-image: resource("UI/Art/Frames/frame-edge-sm-thick"); }
+.is-focus > .au-edge-md { background-image: resource("UI/Art/Frames/frame-edge-md-thick"); }
+.is-focus > .au-edge-lg { background-image: resource("UI/Art/Frames/frame-edge-lg-thick"); }
 
 /* ---------- reset Unity's default button look on our buttons ---------- */
 .unity-button.au-btn, .unity-button.au-iconbtn, .unity-button.au-menubtn, .unity-button.au-tab,
@@ -173,7 +173,7 @@
 }
 .au-menubtn-glow {
     position: absolute; left: 0; top: 0; bottom: 0; width: 70%;
-    background-image: url("../Art/Placeholder/Frames/gradient-h.png");
+    background-image: resource("UI/Art/Frames/gradient-h");
     -unity-background-image-tint-color: var(--accent-soft);
     opacity: 0;
     transition-property: opacity; transition-duration: 80ms;
@@ -349,7 +349,7 @@
     height: 52px; padding-right: 12px;
     border-bottom-width: 1px; border-color: var(--line-100);
 }
-.au-slot-glow { position: absolute; left: 0; top: 0; bottom: 0; width: 70%; background-image: url("../Art/Placeholder/Frames/gradient-h.png"); -unity-background-image-tint-color: var(--accent-soft); display: none; }
+.au-slot-glow { position: absolute; left: 0; top: 0; bottom: 0; width: 70%; background-image: resource("UI/Art/Frames/gradient-h"); -unity-background-image-tint-color: var(--accent-soft); display: none; }
 .au-slot.is-you > .au-slot-glow { display: flex; }
 .au-stripe { width: 3px; margin: 8px 12px 8px 0; align-self: stretch; background-color: var(--accent); }
 .au-slot.team-blue > .au-stripe { background-color: var(--team-blue); }
@@ -395,7 +395,7 @@
 .au-votebar { height: 3px; background-color: var(--bg-300); }
 .au-votebar-fill { height: 3px; width: 0; background-color: var(--accent); }
 .au-thumb > .au-edge { -unity-background-image-tint-color: var(--line-100); }
-.au-map.is-voted .au-thumb > .au-edge { -unity-background-image-tint-color: var(--accent); background-image: url("../Art/Placeholder/Frames/frame-edge-lg-thick.png"); }
+.au-map.is-voted .au-thumb > .au-edge { -unity-background-image-tint-color: var(--accent); background-image: resource("UI/Art/Frames/frame-edge-lg-thick"); }
 .au-root .au-map.is-voted .au-votes > Label { color: var(--accent); }
 .au-map.is-voted .au-votes > .au-icon { -unity-background-image-tint-color: var(--accent); }
 .au-map:hover .au-thumb > .au-edge { -unity-background-image-tint-color: var(--line-200); }
@@ -441,7 +441,7 @@
 .au-scene-label { position: absolute; right: 48px; top: 32px; flex-direction: row; align-items: center; }
 .au-scene-label > Label { font-size: 13px; letter-spacing: 2px; margin: 0 0 0 8px; padding: 0; }
 .au-root .au-scene-label > Label { color: var(--ink-dim); }
-.au-vignette { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-image: url("../Art/Placeholder/Frames/menu-scene-vignette.png"); -unity-background-scale-mode: stretch-to-fill; }
+.au-vignette { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-image: resource("UI/Art/Frames/menu-scene-vignette"); -unity-background-scale-mode: stretch-to-fill; }
 .au-screen-main { flex-grow: 1; padding: 32px 48px 16px 48px; }
 .au-screen-top { flex-direction: row; align-items: flex-end; margin-bottom: 24px; }
 .au-crumb { flex-direction: row; align-items: center; }
