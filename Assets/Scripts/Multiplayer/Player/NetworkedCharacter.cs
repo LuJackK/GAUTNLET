@@ -711,7 +711,7 @@ namespace Fragsurf.Movement {
         /// <summary>
         /// A hit from the world, not a player (a drop crate landing on someone). A shield takes it;
         /// a parry does not. Knockback mode: adds <paramref name="percent"/> and launches through
-        /// the same path as a real hit. Health mode: takes <paramref name="damage"/>. Server only.
+        /// the same path as a real hit. Health mode: takes <paramref name="damage"/> and launches as at 0%. Server only.
         /// </summary>
         [Server]
         public bool WorldHitServer(float percent, int damage, float launchBase, float launchScaling, Vector3 direction, string source) {
@@ -729,8 +729,13 @@ namespace Fragsurf.Movement {
 
             int nextHealth = Mathf.Max(0, _currentHealth.Value - Mathf.Max(0, damage));
             _currentHealth.Value = nextHealth;
-            if (nextHealth <= 0)
+            if (nextHealth <= 0) {
                 StartRespawnRoutineServer();
+                return true;
+            }
+
+            // Health mode has no percentage, so the throw is the launch at 0%.
+            LaunchServer(0f, launchBase, launchScaling, direction, 1f, source);
             return true;
         }
 
