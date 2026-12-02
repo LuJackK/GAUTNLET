@@ -12,11 +12,14 @@ EditorBuildSettings:
     path: Assets/Scenes/MenuScreen.unity
     guid: acfa33635f9723e46a69356974a63ae8
   - enabled: 1
-    path: Assets/Scenes/Maps/Map1.unity
-    guid: d5e1c488adfd3d64798ab6f2a1b6e5ce
+    path: Assets/Scenes/Maps/Map1-a.unity
+    guid: 4ddcd46ffecb8fd4eb9a561748e49f48
   - enabled: 1
-    path: Assets/Scenes/Maps/Map2.unity
-    guid: 01e4573a8f9c5b347924f6f4cc1127ec
+    path: Assets/Scenes/Maps/Map2-a.unity
+    guid: aa97f9542da363b4d919495cecf02cf4
+  - enabled: 1
+    path: Assets/Scenes/Maps/Map1-b.unity
+    guid: 2ccc19db9b9f7ef488e31405b1e030cd
   - enabled: 1
     path: Assets/Scenes/Maps/LobbyHub.unity
     guid: 193d34a91cbd6c64bb7d5add12482206

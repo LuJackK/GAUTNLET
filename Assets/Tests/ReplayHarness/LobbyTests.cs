@@ -15,9 +15,9 @@ namespace Fragsurf.ReplayHarness {
     // that only they can change it; the hub, the match and the way back; and that a server can be
     // found on the local network.
     public class LobbyTests {
-        private const string Map = "Map1";
+        private const string Map = "Map1-a";
         // A second map in the build's scene list, for the random pick.
-        private const string OtherMap = "Map2";
+        private const string OtherMap = "Map2-a";
 
         private GameObject _spawnService;
         private LanAdvertiser _advertiser;

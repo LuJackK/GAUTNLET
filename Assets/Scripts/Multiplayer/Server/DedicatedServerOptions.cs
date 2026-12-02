@@ -9,7 +9,7 @@ namespace GAUNTLET.Networking
     /// </summary>
     public sealed class DedicatedServerOptions
     {
-        public const string DefaultMap = "Map1";
+        public const string DefaultMap = "Map1-a";
         public const string DefaultName = "GAUNTLET server";
 
         public bool Enabled;

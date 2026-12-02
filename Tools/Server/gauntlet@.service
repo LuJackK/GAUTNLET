@@ -17,7 +17,7 @@ User=gauntlet
 Group=gauntlet
 WorkingDirectory=/var/lib/gauntlet
 # Defaults; the env file overrides them.
-Environment=GAUNTLET_MAP=Map1
+Environment=GAUNTLET_MAP=Map1-a
 Environment=GAUNTLET_MAXPLAYERS=8
 Environment=GAUNTLET_NAME=GAUNTLET
 Environment=GAUNTLET_EXTRA_ARGS=

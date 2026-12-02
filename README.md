@@ -82,14 +82,14 @@ A server-only process has no local player. It listens, loads the map, and simula
 Any player build is a server when started with `-server`:
 
 ```bash
-Builds/Server-Windows/GAUTNLET.exe -batchmode -nographics -server -logFile - -port 7770 -map Map1 -maxplayers 16 -teams 2
+Builds/Server-Windows/GAUTNLET.exe -batchmode -nographics -server -logFile - -port 7770 -map Map1-a -maxplayers 16 -teams 2
 ```
 
 | Argument | Default | |
 |---|---|---|
 | `-server` | | Required, except in a Unity Dedicated Server build |
 | `-port <n>` | 7770 (the transport's) | UDP port to listen on |
-| `-map <scene>` | `Map1` | Must be a scene in the build. `-map random`: the server picks a map from the build at start (and for each later match in `-lobby`, never the same one twice in a row) |
+| `-map <scene>` | `Map1-a` | Must be a scene in the build. `-map random`: the server picks a map from the build at start (and for each later match in `-lobby`, never the same one twice in a row) |
 | `-mappool <A,B,...>` | none | Comma-separated maps to pick from at random, as `-map random` does. Every one must be a playable scene in the build. Not together with `-map random` |
 | `-maxplayers <n>` | 8 | 1 to 32 |
 | `-name <text>` | `GAUNTLET server` | Name shown in LAN searches |

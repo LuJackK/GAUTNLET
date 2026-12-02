@@ -19,7 +19,7 @@ namespace GAUNTLET.UI
             public string displayName = "Map";
             [Tooltip("16:9 works best; shown on the map's card.")]
             public Sprite previewImage;
-            public string sceneName = "Map1";
+            public string sceneName = "Map1-a";
         }
 
         [Header("Maps")]

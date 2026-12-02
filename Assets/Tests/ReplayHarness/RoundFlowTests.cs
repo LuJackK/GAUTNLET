@@ -20,8 +20,8 @@ namespace Fragsurf.ReplayHarness {
     // the round but no character, so the test takes its stocks through the stock ledger directly,
     // and a "leave" is the lobby and stock records a real disconnect would change.
     public class RoundFlowTests {
-        private const string Map = "Map1";
-        private const string OtherMap = "Map2";
+        private const string Map = "Map1-a";
+        private const string OtherMap = "Map2-a";
         private const int Bot = 900;
         private const float WaitSeconds = 60f;
 

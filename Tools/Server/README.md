@@ -90,7 +90,7 @@ It builds `Builds/Server-Linux` (`DedicatedServerBuild.BuildBatch -serverBuildTa
 The ready line says what is running, for example:
 
 ```
-[DedicatedServer] Ready. name='GAUNTLET test server', build=abc1234, port=7770 (UDP), map=Map1, tickRate=..., maxPlayers=8, ..., password=set, diagnostics=off, lanDiscovery=off.
+[DedicatedServer] Ready. name='GAUNTLET test server', build=abc1234, port=7770 (UDP), map=Map1-a, tickRate=..., maxPlayers=8, ..., password=set, diagnostics=off, lanDiscovery=off.
 ```
 
 ## 4. Logs

@@ -530,7 +530,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: '::'
   tutorialSceneName: Tutorial
-  gameMapSceneName: Map1
+  gameMapSceneName: Map1-a
   ipInputField: {fileID: 1379780283}
   menuCanvas: {fileID: 64523236}
   mapSelectScreen: {fileID: 432085053}
@@ -564,10 +564,13 @@ MonoBehaviour:
   maps:
   - displayName: The Bowl
     previewImage: {fileID: 21300000, guid: c036207dfd4cda14ba9393bb3c1bea2f, type: 3}
-    sceneName: Map1
+    sceneName: Map1-a
   - displayName: Space Park
     previewImage: {fileID: 21300000, guid: c63926afb8e47b948a124a03c4a8c063, type: 3}
-    sceneName: Map2
+    sceneName: Map2-a
+  - displayName: The Bowl B
+    previewImage: {fileID: 21300000, guid: c036207dfd4cda14ba9393bb3c1bea2f, type: 3}
+    sceneName: Map1-b
   menuCanvas: {fileID: 64523239}
   mainMenuRoot: {fileID: 432085050}
   screenRoot: {fileID: 0}

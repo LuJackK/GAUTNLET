@@ -14,7 +14,7 @@ namespace Fragsurf.ReplayHarness {
     // the port it was told to. How a remote owner is simulated against a server with no client
     // of its own is covered by ConnectedCharacterRollbackTests.
     public class DedicatedServerTests {
-        private const string Map = "Map1";
+        private const string Map = "Map1-a";
 
         [Test]
         public void Options_ReadTheCommandLine() {

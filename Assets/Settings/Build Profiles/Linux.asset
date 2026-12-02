@@ -23,9 +23,13 @@ MonoBehaviour:
   - m_enabled: 1
     m_path: Assets/Scenes/MenuScreen.unity
   - m_enabled: 1
-    m_path: Assets/Scenes/Maps/Map1.unity
+    m_path: Assets/Scenes/Maps/Map1-a.unity
   - m_enabled: 1
-    m_path: Assets/Scenes/Maps/Map2.unity
+    m_path: Assets/Scenes/Maps/Map2-a.unity
+  - m_enabled: 1
+    m_path: Assets/Scenes/Maps/Map1-b.unity
+  - m_enabled: 1
+    m_path: Assets/Scenes/Maps/LobbyHub.unity
   - m_enabled: 1
     m_path: Assets/Scenes/Maps/Tutorial.unity
   m_HasScriptingDefines: 0

@@ -17,7 +17,7 @@ public class MenuController : MonoBehaviour
 {
     [Header("Scenes")]
     [SerializeField] private string tutorialSceneName = "TutorialScene";
-    [SerializeField] private string gameMapSceneName = "Map1";
+    [SerializeField] private string gameMapSceneName = "Map1-a";
 
     [Header("Scene objects")]
     [Tooltip("The maps offered when hosting. Found on this object if left empty.")]
