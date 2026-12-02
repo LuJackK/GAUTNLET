@@ -1,0 +1,9 @@
+/* The one theme every GAUNTLET UI panel uses (UIRoot loads it from Resources/UI).
+   Order matters: Unity's default controls, then the Arena UI kit (tokens, icons, components,
+   fonts), then the game's own layer. Add new sheets here, not on individual elements. */
+@import url("unity-theme://default");
+@import url("/Assets/UI/ArenaUI/Styles/ArenaTokens.uss");
+@import url("/Assets/UI/ArenaUI/Styles/ArenaIcons.uss");
+@import url("/Assets/UI/ArenaUI/Styles/ArenaComponents.uss");
+@import url("/Assets/UI/ArenaUI/Styles/ArenaFonts.uss");
+@import url("/Assets/UI/Gauntlet/Gauntlet.uss");

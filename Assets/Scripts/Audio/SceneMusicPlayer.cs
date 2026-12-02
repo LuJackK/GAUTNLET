@@ -63,8 +63,15 @@ public sealed class SceneMusicPlayer : MonoBehaviour
         SceneManager.activeSceneChanged -= OnActiveSceneChanged;
     }
 
+    /// <summary>The authored volume under the player's music volume (Settings > Audio).</summary>
+    private float EffectiveVolume => volume * GAUNTLET.UI.GameSettings.MusicVolume;
+
     private void Update()
     {
+        // Follow the music slider live; a fade sets the volume itself.
+        if (fadeRoutine == null && activeSource != null && activeSource.clip != null)
+            activeSource.volume = EffectiveVolume;
+
         if (currentPlaylist == null || currentPlaylist.Tracks.Count == 0)
             return;
 
@@ -255,7 +262,7 @@ public sealed class SceneMusicPlayer : MonoBehaviour
 
             oldSource.volume = Mathf.Lerp(startOldVolume, 0f, t);
             if (clip != null)
-                newSource.volume = Mathf.Lerp(0f, volume, t);
+                newSource.volume = Mathf.Lerp(0f, EffectiveVolume, t);
 
             yield return null;
         }
@@ -265,7 +272,7 @@ public sealed class SceneMusicPlayer : MonoBehaviour
         oldSource.volume = 0f;
 
         if (clip != null)
-            newSource.volume = volume;
+            newSource.volume = EffectiveVolume;
 
         activeSource = newSource;
         fadingSource = oldSource;
@@ -277,7 +284,7 @@ public sealed class SceneMusicPlayer : MonoBehaviour
         activeSource.Stop();
         activeSource.outputAudioMixerGroup = outputMixerGroup;
         activeSource.clip = clip;
-        activeSource.volume = volume;
+        activeSource.volume = EffectiveVolume;
         activeSource.Play();
     }
 }

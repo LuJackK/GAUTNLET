@@ -1,4 +1,5 @@
 using Fragsurf.Movement;
+using GAUNTLET.UI;
 using UnityEngine;
 
 /// <summary>
@@ -67,7 +68,9 @@ public class PlayerCamera : MonoBehaviour
 	private void Awake()
 	{
 		_camera = GetComponent<Camera>();
+		// The Camera component holds the tuned field of view; the player's setting (GameSettings) may replace it.
 		_baseFov = _camera.fieldOfView;
+		GameSettings.AuthoredFieldOfView = _baseFov;
 
 		if (aiming == null)
 			aiming = GetComponentInParent<PlayerAiming>();
@@ -99,7 +102,7 @@ public class PlayerCamera : MonoBehaviour
 		_fovBoost = 0f;
 		_fovBoostVelocity = 0f;
 		if (_camera != null)
-			_camera.fieldOfView = _baseFov;
+			_camera.fieldOfView = GameSettings.EffectiveFieldOfView(_baseFov);
 	}
 
 	private void LateUpdate()
@@ -146,7 +149,7 @@ public class PlayerCamera : MonoBehaviour
 		float smoothTime = targetBoost > _fovBoost ? speedFovWidenTime : speedFovRecoverTime;
 
 		_fovBoost = Mathf.SmoothDamp(_fovBoost, targetBoost, ref _fovBoostVelocity, Mathf.Max(0.0001f, smoothTime));
-		_camera.fieldOfView = _baseFov + _fovBoost;
+		_camera.fieldOfView = GameSettings.EffectiveFieldOfView(_baseFov) + _fovBoost;
 	}
 
 	private float ClearDistance(Vector3 origin, Vector3 direction, float maxDistance)

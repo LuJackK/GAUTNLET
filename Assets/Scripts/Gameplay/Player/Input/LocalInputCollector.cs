@@ -90,7 +90,7 @@ namespace Fragsurf.Movement {
         }
 
         private void SampleBufferedState() {
-            if (InGameMenu.IsOpen || LobbyScreen.BlocksGameplay) {
+            if (UIRoot.BlocksGameplay) {
                 _bufferedState = default;
                 _pendingDirectionalState = default;
                 _pendingReleaseDirectionalState = default;
@@ -104,8 +104,8 @@ namespace Fragsurf.Movement {
 
             BufferedInputState state = default;
             state.Buttons = ReadCurrentButtons();
-            state.StickX = ReadAxisByte("Horizontal");
-            state.StickY = ReadAxisByte("Vertical");
+            state.StickX = AxisByte(KeyBindings.MoveAxis(GameAction.MoveLeft, GameAction.MoveRight));
+            state.StickY = AxisByte(KeyBindings.MoveAxis(GameAction.MoveBack, GameAction.MoveForward));
             ReadCurrentLook(out state.Yaw, out state.Pitch);
 
             byte justPressed = (byte)(state.Buttons & ~_prevButtons);
@@ -139,20 +139,22 @@ namespace Fragsurf.Movement {
             }
         }
 
-        private static sbyte ReadAxisByte(string axisName) {
-            return (sbyte)Mathf.RoundToInt(Mathf.Clamp(Input.GetAxisRaw(axisName), -1f, 1f) * 127f);
+        private static sbyte AxisByte(float value) {
+            return (sbyte)Mathf.RoundToInt(Mathf.Clamp(value, -1f, 1f) * 127f);
         }
 
+        // Keys come from the player's bindings (KeyBindings; Settings > Controls), defaults
+        // W A S D, Space, Left Shift, Left Ctrl, Q, F, E or right mouse, R.
         private static byte ReadCurrentButtons() {
             byte buttons = 0;
-            if (Input.GetButton("Jump"))    buttons |= InputFrame.BTN_JUMP;
-            if (Input.GetButton("Sprint"))  buttons |= InputFrame.BTN_DASH;
-            if (Input.GetKey(KeyCode.Q))    buttons |= InputFrame.BTN_MELEE;
-            if (Input.GetButton("Crouch"))  buttons |= InputFrame.BTN_CROUCH;
-            if (Input.GetKey(KeyCode.F))    buttons |= InputFrame.BTN_BLOCK;
+            if (KeyBindings.Held(GameAction.Jump))   buttons |= InputFrame.BTN_JUMP;
+            if (KeyBindings.Held(GameAction.Dash))   buttons |= InputFrame.BTN_DASH;
+            if (KeyBindings.Held(GameAction.Melee))  buttons |= InputFrame.BTN_MELEE;
+            if (KeyBindings.Held(GameAction.Crouch)) buttons |= InputFrame.BTN_CROUCH;
+            if (KeyBindings.Held(GameAction.Block))  buttons |= InputFrame.BTN_BLOCK;
             // Experimental abilities.
-            if (Input.GetKey(KeyCode.E) || Input.GetMouseButton(1)) buttons |= InputFrame.BTN_ROCKET;
-            if (Input.GetKey(KeyCode.R))    buttons |= InputFrame.BTN_SLAM;
+            if (KeyBindings.Held(GameAction.Rocket)) buttons |= InputFrame.BTN_ROCKET;
+            if (KeyBindings.Held(GameAction.Slam))   buttons |= InputFrame.BTN_SLAM;
             return buttons;
         }
     }

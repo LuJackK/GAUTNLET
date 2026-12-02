@@ -1,0 +1,55 @@
+/* Arena UI tokens, generated from the design system tokens.json.
+   :root holds the blue team (first theme). Add the class au-team-red to the panel root to switch sides.
+   Values are literal (no var() inside a variable) so they work on every Unity 6 version. */
+
+:root {
+    --bg-000: #05070b;
+    --bg-100: #0b0f16;
+    --bg-200: #121925;
+    --bg-300: #1a2332;
+    --bg-400: #243045;
+    --line-100: #253043;
+    --line-200: #5d6d87;
+    --ink: #e9eef6;
+    --ink-muted: #a3b0c4;
+    --ink-dim: #6e7c92;
+    --team-blue: #36a3ff;
+    --team-red: #ff4a4a;
+    --team-red-text: #ff6e6e;
+    --team-blue-soft: #0e3456;
+    --team-red-soft: #3d1010;
+    --accent: #36a3ff;
+    --accent-soft: #0e3456;
+    --on-accent: #04121f;
+    --highlight: #ffb627;
+    --on-highlight: #1a1200;
+    --ready: #3ddc84;
+    --warning: #ffd75e;
+    --danger: #ff6b5e;
+    --scrim: rgba(3, 5, 9, 0.78);
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-12: 48px;
+    --cut-sm: 6px;
+    --cut-md: 12px;
+    --cut-lg: 20px;
+    --icon-sm: 16px;
+    --icon-md: 20px;
+    --icon-lg: 32px;
+}
+
+.au-team-red {
+    --accent: #ff4a4a;
+    --accent-soft: #3d1010;
+    --on-accent: #1f0505;
+}
+
+/* Durations (USS transitions take literal values, so these are documentation):
+   dur-fast = 80ms  (Hover colour change, button press.)
+   dur-base = 160ms  (Tab underline slide, toggle knob, dropdown open.)
+   dur-screen = 240ms  (Screen-to-screen wipe. Maximum for anything in the menu.)
+*/

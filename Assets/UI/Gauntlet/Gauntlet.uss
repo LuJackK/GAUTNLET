@@ -1,0 +1,137 @@
+/* =====================================================================
+   GAUNTLET's layer on top of the Arena UI kit (Assets/UI/ArenaUI).
+   Rules for this file:
+   - Use the kit's tokens (var(--accent), var(--space-4) ...) instead of literal colours.
+   - Use the kit's au-* components as they are. Put game-specific layout here, with the g- prefix.
+   - Sizes are for the 1280 x 720 reference resolution (UIRoot's PanelSettings scale from it).
+   ===================================================================== */
+
+/* ---------- layers (UIRoot) ---------- */
+.g-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.g-hidden { display: none; }
+
+/* ---------- backgrounds ---------- */
+/* Menu screens over the menu scene: solid ground with the kit's vignette. */
+.g-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: var(--bg-100); }
+/* Overlays over gameplay: the scene stays visible behind a dark scrim. */
+.g-dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: var(--scrim); }
+
+/* ---------- shared pieces ---------- */
+.g-readout { width: 64px; -unity-text-align: middle-right; font-size: 16px; margin: 0; padding: 0; }
+.g-footer { position: absolute; left: 0; right: 0; bottom: 0; flex-direction: row; align-items: center; padding: 12px 48px; }
+.g-build { font-size: 12px; letter-spacing: 1px; margin: 0; padding: 0; }
+.au-root .g-build { color: var(--ink-dim); }
+.g-status-row { flex-direction: row; align-items: center; margin-top: 16px; max-width: 600px; }
+.g-status-row > .au-icon { margin-right: 8px; }
+.g-status { margin: 0; padding: 0; white-space: normal; font-size: 14px; flex-shrink: 1; }
+.au-root .g-status { color: var(--warning); }
+.g-section-label { margin: 16px 0 8px 0; }
+.g-row { flex-direction: row; align-items: center; }
+.g-grow { flex-grow: 1; }
+.g-tag { font-size: 11px; -unity-font-style: bold; letter-spacing: 2px; margin: 0 0 0 6px; padding: 1px 5px; border-width: 1px; }
+.au-root .g-tag { color: var(--ink-muted); border-color: var(--line-200); }
+.au-root .g-tag.g-tag-accent { color: var(--accent); border-color: var(--accent); }
+.au-root .g-tag.g-tag-gold { color: var(--highlight); border-color: var(--highlight); }
+
+/* Unity's default scroll bars, in the kit's colours. */
+.au-root .unity-scroller--vertical { width: 8px; }
+.au-root .unity-scroller .unity-repeat-button { display: none; }
+.au-root .unity-scroller--vertical > .unity-scroller__slider { margin: 0; }
+.au-root .unity-scroller .unity-base-slider__tracker { background-color: var(--bg-200); border-width: 0; }
+.au-root .unity-scroller .unity-base-slider__dragger { background-color: var(--line-200); border-width: 0; border-radius: 0; }
+.au-root .unity-scroller .unity-base-slider__dragger:hover { background-color: var(--accent); }
+
+/* Text field placeholders. */
+.au-field .unity-text-element--placeholder { color: var(--ink-dim); }
+
+/* ---------- big panels (lobby, connecting, dialogs) ---------- */
+.g-center { position: absolute; left: 0; top: 0; right: 0; bottom: 0; align-items: center; justify-content: center; }
+.g-panel { padding: 24px 28px; -unity-background-image-tint-color: var(--bg-200); }
+.g-panel-head { flex-direction: row; align-items: flex-end; }
+.g-panel-head > .au-icon { margin: 0 12px 10px 0; }
+
+/* ---------- main menu and pause ---------- */
+.g-menu-screen > .au-screen-main { justify-content: center; padding-left: 72px; }
+.g-title { font-size: 96px; letter-spacing: 6px; }
+.g-tagline { margin: 0 0 40px 4px; }
+.au-root .g-tagline { color: var(--accent); }
+.g-menu > .au-menubtn { margin-bottom: 2px; }
+.g-meta { margin: -2px 0 8px 54px; font-size: 12px; }
+.au-root .g-meta { color: var(--ink-dim); }
+
+/* ---------- screen headers ---------- */
+.g-subtitle { margin: 0 0 16px 52px; }
+.au-root .g-subtitle { color: var(--ink-muted); }
+
+/* ---------- settings ---------- */
+.g-settings-scroll { flex-grow: 1; max-width: 960px; }
+.g-settings-scroll .au-setrow-control { width: 340px; }
+.g-settings-scroll .au-slider-row { width: 340px; }
+.g-settings-scroll .au-selector { width: 340px; }
+.g-settings-scroll .au-field { width: 340px; }
+.g-bind-pair { flex-direction: row; justify-content: flex-end; }
+
+/* ---------- map select ---------- */
+.g-maps { flex-direction: row; flex-wrap: wrap; }
+.unity-button.au-map, .unity-button.au-map:hover, .unity-button.au-map:active, .unity-button.au-map:focus {
+    background-color: rgba(0, 0, 0, 0); border-width: 0; border-radius: 0; padding: 0; margin: 0 24px 24px 0;
+}
+.unity-button.au-map { width: 272px; align-items: stretch; }
+.au-map > .au-thumb { height: 153px; -unity-background-image-tint-color: #ffffff; }
+.au-map.is-focus .au-thumb > .au-edge, .au-map:hover .au-thumb > .au-edge { -unity-background-image-tint-color: var(--highlight); }
+.g-thumb-empty { background-color: var(--bg-300); align-items: center; justify-content: center; }
+.au-root .au-map:hover .au-mapname { color: var(--accent); }
+.g-mapscene { font-size: 12px; margin: 0; padding: 0; }
+.au-root .g-mapscene { color: var(--ink-dim); }
+
+/* ---------- server browser ---------- */
+.g-browser-list { flex-grow: 1; max-width: 1040px; }
+.au-srow { padding-left: 12px; }
+.au-srow.is-locked > .au-scol-name { opacity: 0.6; }
+.g-scol-state { width: 140px; -unity-text-align: middle-right; font-size: 13px; letter-spacing: 1px; }
+.au-root .g-scol-state { color: var(--ink-muted); }
+.au-root .au-srow.is-bad .g-scol-state { color: var(--danger); }
+.au-root .au-srow-head Label { color: var(--ink-dim); font-size: 12px; letter-spacing: 2px; -unity-font-style: bold; }
+.g-srow-pinned { border-left-width: 3px; border-left-color: var(--highlight); }
+.g-empty { margin: 24px 12px; }
+.au-root .g-empty { color: var(--ink-dim); }
+.g-join-bar { flex-direction: row; align-items: flex-end; margin-top: 16px; max-width: 1040px; }
+.g-join-bar > .g-col { margin-right: 16px; }
+.g-join-bar .au-label { margin-bottom: 6px; }
+
+/* ---------- lobby ---------- */
+.g-lobby { width: 1160px; height: 640px; }
+.g-lobby-sub { margin: 4px 0 0 0; }
+.au-root .g-lobby-sub { color: var(--ink-muted); }
+.g-lobby-body { flex-direction: row; flex-grow: 1; margin-top: 16px; }
+.g-roster { flex-grow: 1; flex-basis: 0; margin-right: 24px; }
+.g-roster .au-roster-head { margin-bottom: 4px; }
+.g-roster-list { flex-grow: 1; }
+.au-slot.g-slot { height: 38px; }
+.au-slot.g-slot > .au-avatar { width: 26px; height: 26px; }
+.g-team-label { width: 80px; -unity-text-align: middle-right; font-size: 13px; letter-spacing: 2px; -unity-font-style: bold; margin: 0 8px 0 0; padding: 0; }
+.au-slot > .au-iconbtn { width: 30px; height: 30px; }
+.g-side { width: 400px; }
+.g-side .au-setgroup { padding: 8px 12px 4px 12px; }
+.g-side .au-setrow { min-height: 42px; padding: 3px 12px; }
+.g-side .au-setrow-name > Label { font-size: 14px; }
+.g-side .au-setrow-control { width: 210px; margin-right: 0; }
+.g-side .au-selector { width: 210px; height: 32px; }
+.g-side .au-field { width: 210px; }
+.g-side .au-field .unity-base-field__input { height: 32px; }
+.g-side .unity-button.au-btn { height: 32px; }
+.g-lobby-status { margin: 12px 0 0 0; padding: 0; white-space: normal; font-size: 14px; }
+.au-root .g-lobby-status { color: var(--ink-muted); }
+.g-lobby-foot { flex-direction: row; align-items: center; margin-top: 12px; }
+.g-lobby-foot > .au-btn { margin-left: 12px; }
+.g-lobby-foot > .au-hint { margin-right: 16px; }
+
+/* ---------- dialogs ---------- */
+.g-dialog-wide { width: 520px; }
+
+/* ---------- HUD ---------- */
+.g-hud-top { position: absolute; top: 12px; left: 0; right: 0; align-items: center; }
+.g-banner { flex-direction: row; align-items: center; padding: 6px 16px; margin-bottom: 6px; background-color: rgba(5, 7, 11, 0.62); border-left-width: 3px; border-color: var(--accent); }
+.g-banner > Label { font-size: 15px; -unity-font-style: bold; letter-spacing: 2px; margin: 0; padding: 0; }
+.g-banner > .au-key { margin: 0 8px 0 0; }
+.g-banner-gold { border-color: var(--highlight); }

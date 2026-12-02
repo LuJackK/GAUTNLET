@@ -91,7 +91,8 @@ public sealed class SoundEffectsManager : MonoBehaviour
     private void ConfigureSource(AudioSource source, SoundEffectRequest request)
     {
         source.outputAudioMixerGroup = request.OutputMixerGroup != null ? request.OutputMixerGroup : outputMixerGroup;
-        source.volume = Mathf.Clamp01(request.Volume >= 0f ? request.Volume : defaultVolume);
+        // Under the player's effects volume (Settings > Audio).
+        source.volume = Mathf.Clamp01(request.Volume >= 0f ? request.Volume : defaultVolume) * GAUNTLET.UI.GameSettings.EffectsVolume;
         source.pitch = Mathf.Clamp(request.Pitch != 0f ? request.Pitch : defaultPitch, -3f, 3f);
         source.spatialBlend = Mathf.Clamp01(request.SpatialBlend >= 0f ? request.SpatialBlend : defaultSpatialBlend);
         source.minDistance = Mathf.Max(0f, request.MinDistance >= 0f ? request.MinDistance : defaultMinDistance);

@@ -68,7 +68,7 @@ public class PlayerAiming : MonoBehaviour
 	{
 		_networkedCharacter = GetComponentInParent<NetworkedCharacter>();
 
-		if (HasLocalPresentationAuthority() && !InGameMenu.IsOpen && !LobbyScreen.BlocksGameplay)
+		if (HasLocalPresentationAuthority() && !UIRoot.BlocksGameplay)
 		{
 			Cursor.lockState = CursorLockMode.Locked;
 			Cursor.visible = false;
@@ -80,7 +80,7 @@ public class PlayerAiming : MonoBehaviour
 		if (!HasLocalPresentationAuthority())
 			return;
 
-		if (InGameMenu.IsOpen || LobbyScreen.BlocksGameplay)
+		if (UIRoot.BlocksGameplay)
 			return;
 
 		// Fix pausing
@@ -89,8 +89,11 @@ public class PlayerAiming : MonoBehaviour
 
 		DecayPunchAngle();
 
-		float xMovement = Input.GetAxisRaw("Mouse X") * horizontalSensitivity * sensitivityMultiplier;
-		float yMovement = -Input.GetAxisRaw("Mouse Y") * verticalSensitivity * sensitivityMultiplier;
+		// The player's own settings (GameSettings) scale the tuned sensitivity; nothing here reaches the simulation but the angles.
+		float userSensitivity = GameSettings.MouseSensitivity;
+		float invert = GameSettings.InvertLook ? -1f : 1f;
+		float xMovement = Input.GetAxisRaw("Mouse X") * horizontalSensitivity * sensitivityMultiplier * userSensitivity;
+		float yMovement = -Input.GetAxisRaw("Mouse Y") * verticalSensitivity * sensitivityMultiplier * userSensitivity * invert;
 
 		if (maxTurnSpeed > 0f)
 		{

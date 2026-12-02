@@ -1,0 +1,33 @@
+/* Arena UI icons. Placeholder PNGs (64x64, white) tinted at runtime.
+   Usage: <ui:VisualElement class="au-icon au-icon--ready" />  Sizes: au-icon-sm / (default 20px) / au-icon-lg.
+   Colours: au-icon-accent, -gold, -ready, -warning, -danger, -muted, -dim. Replace the PNGs with the artist set, same names. */
+
+.au-icon--ready { background-image: url("../Art/Placeholder/Icons/ready.png"); }
+.au-icon--not-ready { background-image: url("../Art/Placeholder/Icons/not-ready.png"); }
+.au-icon--host { background-image: url("../Art/Placeholder/Icons/host.png"); }
+.au-icon--ping-good { background-image: url("../Art/Placeholder/Icons/ping-good.png"); }
+.au-icon--ping-mid { background-image: url("../Art/Placeholder/Icons/ping-mid.png"); }
+.au-icon--ping-bad { background-image: url("../Art/Placeholder/Icons/ping-bad.png"); }
+.au-icon--lock { background-image: url("../Art/Placeholder/Icons/lock.png"); }
+.au-icon--warning { background-image: url("../Art/Placeholder/Icons/warning.png"); }
+.au-icon--mode-dm { background-image: url("../Art/Placeholder/Icons/mode-dm.png"); }
+.au-icon--mode-tdm { background-image: url("../Art/Placeholder/Icons/mode-tdm.png"); }
+.au-icon--mode-ctf { background-image: url("../Art/Placeholder/Icons/mode-ctf.png"); }
+.au-icon--gameplay { background-image: url("../Art/Placeholder/Icons/gameplay.png"); }
+.au-icon--controls { background-image: url("../Art/Placeholder/Icons/controls.png"); }
+.au-icon--video { background-image: url("../Art/Placeholder/Icons/video.png"); }
+.au-icon--audio { background-image: url("../Art/Placeholder/Icons/audio.png"); }
+.au-icon--network { background-image: url("../Art/Placeholder/Icons/network.png"); }
+.au-icon--play { background-image: url("../Art/Placeholder/Icons/play.png"); }
+.au-icon--servers { background-image: url("../Art/Placeholder/Icons/servers.png"); }
+.au-icon--loadout { background-image: url("../Art/Placeholder/Icons/loadout.png"); }
+.au-icon--settings { background-image: url("../Art/Placeholder/Icons/settings.png"); }
+.au-icon--quit { background-image: url("../Art/Placeholder/Icons/quit.png"); }
+.au-icon--back { background-image: url("../Art/Placeholder/Icons/back.png"); }
+.au-icon--close { background-image: url("../Art/Placeholder/Icons/close.png"); }
+.au-icon--reset { background-image: url("../Art/Placeholder/Icons/reset.png"); }
+.au-icon--chat { background-image: url("../Art/Placeholder/Icons/chat.png"); }
+.au-icon--vote { background-image: url("../Art/Placeholder/Icons/vote.png"); }
+.au-icon--leave { background-image: url("../Art/Placeholder/Icons/leave.png"); }
+.au-icon--mute { background-image: url("../Art/Placeholder/Icons/mute.png"); }
+.au-icon--player { background-image: url("../Art/Placeholder/Icons/player.png"); }

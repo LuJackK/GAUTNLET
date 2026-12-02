@@ -54,6 +54,9 @@ namespace GAUNTLET.Networking
         private RoundStateBroadcast _state = EmptyState();
         private GUIStyle _readoutStyle;
 
+        /// <summary>The UI's MatchHud draws <see cref="Describe"/> itself; the OnGUI line stands down.</summary>
+        public static bool ReadoutDrawnByHud { get; set; }
+
         /// <summary>The round controller, created if this process does not have one yet.</summary>
         public static RoundController Instance
         {
@@ -605,7 +608,7 @@ namespace GAUNTLET.Networking
 
         private void OnGUI()
         {
-            if (!showReadout || _manager == null || _state.phase == RoundPhase.None)
+            if (!showReadout || ReadoutDrawnByHud || _manager == null || _state.phase == RoundPhase.None)
                 return;
             string text = Describe(_manager.TimeManager.Tick, _manager.TimeManager.TickRate);
             if (text.Length == 0)

@@ -282,7 +282,7 @@ namespace Fragsurf.Movement {
             AudioSource source = GetAvailableSource();
             CopyAudioSourceSettings(audioSource, source);
             source.clip = layer.Clip;
-            source.volume = layer.Volume;
+            source.volume = layer.Volume * GAUNTLET.UI.GameSettings.EffectsVolume;
             source.pitch = layer.Pitch;
             source.loop = loopUntilStopped;
             source.gameObject.SetActive(true);

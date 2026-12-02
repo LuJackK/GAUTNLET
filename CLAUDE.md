@@ -23,6 +23,7 @@ Multiplayer first-person melee arena / platform fighter in Unity 6 (6000.3.2f1),
 
 - Unity serializes scenes, prefabs and `.meta` files as YAML. Edit them by hand only for small, well-understood changes; never delete or regenerate `.meta` files (GUIDs break references). Prefer asking the user to make bigger scene or prefab edits in the editor.
 - Every new asset or script under `Assets/` needs its `.meta` file committed with it.
+- New menus, overlays and dialogs are `UIScreen`s on `UIRoot` (UI Toolkit), built with the `Ui` builders and styled by the Arena UI kit plus `Assets/UI/Gauntlet/Gauntlet.uss`. No new uGUI canvases, OnGUI panels, or reads of Escape or the cursor outside `UIRoot`. Player keys are read through `KeyBindings`. See `Assets/Scripts/UI/AGENTS.md`.
 - Play-mode tests: `Assets/Tests/ReplayHarness/` (command in README, "Running the tests"; the editor must be closed). Python tests: `Tools/NetcodeDiagnostics/test_trace_report.py`.
 - Music under `Assets/Audio/Music/` is in Git LFS.
 - Commit messages: short imperative sentence, no prefix (e.g. "Add hitstun to Knockback mode (K2)").

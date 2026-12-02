@@ -1,0 +1,25 @@
+/* Arena UI fonts.
+   1. Download these free (SIL Open Font License) fonts from Google Fonts into ArenaUI/Fonts/:
+        SairaCondensed-Bold.ttf        https://fonts.google.com/specimen/Saira+Condensed
+        Exo2-Regular.ttf, Exo2-SemiBold.ttf (static files)   https://fonts.google.com/specimen/Exo+2
+        ShareTechMono-Regular.ttf      https://fonts.google.com/specimen/Share+Tech+Mono
+   2. Remove the comment markers around the rules below (keep this header).
+   Until then Unity's default font is used and everything still works. */
+
+/*
+.au-root {
+    -unity-font-definition: url("../Fonts/Exo2-Regular.ttf");
+}
+.au-pname, .au-scol-name {
+    -unity-font-definition: url("../Fonts/Exo2-SemiBold.ttf");
+}
+.au-display-xl, .au-display-lg, .au-heading, .au-label, .au-btn-label, .au-menubtn-label, .au-tab-label,
+.au-hint-label, .au-switch-opt, .au-selector-label, .au-setgroup-label, .au-setrow-name > Label,
+.au-mapname, .au-chat-sys, .au-avatar > Label, .au-scene-label > Label {
+    -unity-font-definition: url("../Fonts/SairaCondensed-Bold.ttf");
+}
+.au-stat, .au-stat-lg, .au-readout, .au-key, .au-ping-label, .au-lvl, .au-bind, .au-votes > Label,
+.au-scol-players, .au-selector-arrow, .au-menubtn-chev {
+    -unity-font-definition: url("../Fonts/ShareTechMono-Regular.ttf");
+}
+*/

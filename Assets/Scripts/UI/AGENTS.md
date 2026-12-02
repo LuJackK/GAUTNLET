@@ -1,42 +1,77 @@
-# UI Folder Orientation
+# UI
 
-This folder contains small Unity UI helpers for menus, player HUD readouts, world-space health labels, and EventSystem cleanup. Most scripts are MonoBehaviours wired through the Inspector; there is no central UI framework here.
+Menus, overlays and HUD. Menus and overlays are **UI Toolkit**, styled by the **Arena UI** kit (`Assets/UI/ArenaUI/`), built in code by small screen classes on one persistent panel. The older uGUI HUD readouts (stamina, speed, health labels) are still uGUI and live in `Hud/`.
 
-## Key Scripts
+## Layout
 
-- `MenuController.cs` drives the main menu host/join/tutorial buttons through `GameSession`: Host opens a lobby on the map chosen in `MapSelectScreen`, Join opens `ServerBrowserScreen` (or joins the menu's own address field directly when something is typed in it), Tutorial hosts a private match with no lobby. It hides its canvas while a session is on and shows it again when the client or server stops.
-- `LobbyScreen.cs` is the waiting room, created at startup on its own canvas. It shows itself while this peer is connecting to a session, or is in one whose match has not begun, and hides once the match runs. Everyone sees the roster and rules and can rename themselves and switch team; the host also gets the rule buttons and Start match. It only reads and calls `Lobby`.
-- `ServerBrowserScreen.cs` is the Join screen: LAN games from `LanBrowser`, plus a join-by-address field and the join password field (the same saved password as `MainMenuExtras`, whose panel it covers). Games needing a password are marked `[password]`; games of another build or protocol (`LanServerInfo.VersionProblem`) and full games cannot be clicked. Row text comes from the network and is drawn without rich text. It searches only while open and calls back with the chosen address.
-- `MenuUi.cs` builds the pieces those two screens are made of (panels, rows, buttons, input fields) in the in-game menu's look.
-- `MapSelectScreen.cs` lists the hostable maps (display name and scene name, set in the Inspector) and raises `MapSelected`.
-- `InGameMenu.cs` is the Escape overlay. It is created at startup, persists across scenes and builds its own canvas in code. In a match it offers Resume, Main Menu and Quit; in `MenuScreen` only Resume and Quit. While it is open the cursor is free and `LocalInputCollector` and `PlayerAiming` ignore input (`InGameMenu.IsOpen`).
-- `PlayerHealthBillboard.cs` creates and updates a world-space `TextMesh` label above non-owned players: their lobby name and health, in the colour they wear (the team colour in a team game). It subscribes to `NetworkedCharacter.HealthChanged`, hides the label for the owning player, and faces the active camera in `LateUpdate`. In Knockback mode it shows the name and the damage percentage instead, both in a heat colour from white to dark red (`DamageHeat`, full at `combat.fullHeatPercent`), with the colour the player wears on a small square in front. The number is always shown because colour alone does not read for everyone. While that player is in hitstun, STUNNED flashes on a line above, read from the `MoveData` this peer shows for them; it polls in `LateUpdate`, since hitstun raises no event.
-- `DamageHeat.cs` is that colour ramp and the percentage's text format, shared by the billboard and the HUD.
-- `SingleEventSystemGuard.cs` owns the one `EventSystem`: a persistent object created at startup with an `InputSystemUIInputModule`. After every scene load it switches off any EventSystem the scene brought. Scenes do not need one.
-- `Speedometer.cs` defines `VelocityDisplay` and shows `SurfCharacter.moveData.velocity` in a TMP text field. The class/file name mismatch is intentional in the current codebase but can be surprising.
-- `StaminaUI.cs` builds stamina bar instances from a prefab and fills them from `SurfCharacter.moveData.stamina`, `MaxStamina` and `StaminaRegenRate` (base plus pickup upgrades). It also shows melee and parry cooldowns. In Knockback mode it hides the health bar and shows the local player's exact damage percentage in its place, with STUNNED and a bar that empties under it while the player is in hitstun.
-- `KnockbackTestPanel.cs` is the gym's launch readout (OnGUI, top right), on the KNOCKBACK station object: speed, percentage, hitstun, height, distance and airtime of each launch of the local player (`NetworkedCharacter.LaunchedLocally`), and the `[`, `]` and backslash keys to change the host player's percentage. A dev tool; see "Testing launches in the gym" in `MOVEMENT.md`.
+| Folder | What |
+|---|---|
+| `Framework/` | `UIRoot` (the panel, layers, screen stack, Escape, cursor, key capture), `UIScreen` (base class), `Ui` (builders for the kit's components), `UIDialog` (confirm dialogs), `UISounds`, `SingleEventSystemGuard`. `Framework/Arena/`: the kit's runtime controls (`ArenaChrome`, `ArenaSelector`, `ArenaSwitch`, `ArenaTabBar`), vendored; GAUNTLET additions go in separate partial files (`ArenaSelector.Gauntlet.cs`). |
+| `Screens/` | `MainMenuScreen`, `MapSelectScreen`, `ServerBrowserScreen`, `LobbyScreen`, `PauseMenu`, `MatchHud`. |
+| `Settings/` | `GameSettings` (mouse, field of view, audio, video; PlayerPrefs), `KeyBindings` (rebindable keys; PlayerPrefs), `SettingsScreen`. |
+| `Menu/` | Scene glue for `MenuScreen`: `MenuController` (opens the main menu, runs Host / Join / Test server / Tutorial through `GameSession`) and `MapCatalog` (the hostable maps and their preview images, set in the Inspector). |
+| `Hud/` | uGUI readouts on the player: `StaminaUI`, `Speedometer` (`VelocityDisplay`), `PlayerHealthBillboard`, `DamageHeat`, `KnockbackTestPanel` (gym dev tool, OnGUI). |
 
-## Dependencies And Flows
+Assets: `Assets/UI/ArenaUI/` (kit styles, placeholder art, `ASSETS.md` for artists), `Assets/UI/Gauntlet/Gauntlet.uss` (the game's own layer, `g-` classes), `Assets/Resources/UI/GauntletTheme.tss` (the theme: Unity's defaults, the kit, then Gauntlet.uss), `Assets/Resources/UI/Sounds/` (UI sounds, loaded by name). `Assets/Editor/UI/UITextureImportRules.cs` imports everything under `Assets/UI/` without mipmaps or compression.
 
-- Networking UI depends on FishNet (`InstanceFinder`, `NetworkManager`, scene management) and Tugboat for client address selection.
-- HUD readouts depend on `Fragsurf.Movement.SurfCharacter`, especially `moveData` and `movementConfig`.
-- Text UI uses TextMeshPro for menu/speed labels, while health billboards use Unity `TextMesh` in world space.
-- UI clicks go through the persistent EventSystem. Do not rely on a scene's own: a map without one, or one that lost a race with the menu's during a scene change, is what once made the Escape menu unclickable.
+## How it works
+
+- `UIRoot` is created at startup (not in batch mode) and survives every scene load. It builds its `UIDocument` and `PanelSettings` in code (reference 1280 x 720, match 0.5, sorting order 100, over every uGUI canvas). No scene needs a UI object, a canvas or an EventSystem.
+- A screen is a plain C# class deriving from `UIScreen`, one instance per type: `UIRoot.Get<T>()` builds it on first use and keeps it. `Open()` / `Close()`. Three layers: `Hud` (never takes clicks or input), `Screen`, `Modal`. The last opened is drawn on top within its layer.
+- Every frame `UIRoot` calls `Poll()` on every screen (for screens that decide themselves when to show: `LobbyScreen`, `MatchHud`) and `Tick()` on the open ones.
+- **Escape** is read only by `UIRoot`: in a text field it leaves the field; otherwise the top open modal or screen gets `OnBack()` (default: close; return false to keep it); with nothing to close outside the main menu it opens `PauseMenu`.
+- **Shortcuts** go through `UIRoot.KeyDown(key)`, which is false while a text field has focus or a key is being bound. Do not call `Input.GetKeyDown` for UI shortcuts.
+- **Cursor**: `UIRoot` frees it while the menu scene is active or any open screen has `FreesCursor`, and locks it when the last one closes or the window regains focus. Nothing else in the UI touches the cursor.
+- **Gameplay input**: `UIRoot.BlocksGameplay` is true while any open screen has `BlocksGameplay`. `LocalInputCollector` and `PlayerAiming` read it.
+- **Settings** apply and save at once. Gameplay code reads `GameSettings` (sensitivity, invert and field of view are local presentation and look input; they never reach `MoveData`) and `KeyBindings.Held` / `MoveAxis` (the only place player keys are read). Volumes: master is `AudioListener.volume`; music is applied by `SceneMusicPlayer`; effects by `SoundEffectsManager` and `PlayerSoundController`; interface by `UISounds`.
+
+## Adding a screen
+
+```csharp
+public sealed class ScoreboardScreen : UIScreen
+{
+    private Label title;
+
+    protected override void Build(VisualElement root)
+    {
+        root.Add(Ui.Dim());                                       // or Ui.Backdrop() in the menu
+        VisualElement center = Ui.Panel(out VisualElement frame);  // the kit's cut-corner panel
+        title = Ui.Text("SCOREBOARD", "au-heading");
+        frame.Add(title);
+        frame.Add(Ui.Button("Close", Close, ButtonStyle.Ghost, back: true));
+        root.Add(center);
+    }
+
+    public override void Tick() { /* refresh while open */ }
+}
+
+UIRoot.Get<ScoreboardScreen>().Open();
+```
+
+Rules:
+
+1. Build with `Ui.*` and the kit's `au-*` classes. Need a new look? Add a `g-` rule to `Gauntlet.uss` using the kit's tokens (`var(--accent)`, `var(--bg-200)` ...). No colours, sizes or fonts in C#, except data-driven ones (a player's colour).
+2. Text from players or the network goes through `Ui.PlainText` (no rich text).
+3. After adding elements outside `Build` (a rebuilt list), call `Ui.Chrome(container)` so they get their frames and focus.
+4. A screen that only reads `Lobby`/`GameSession` and calls their request methods. Session changes go through `Lobby` requests, never `Server*` methods.
+5. Override `BlocksGameplay` / `FreesCursor` only for something drawn over gameplay that must not stop it (default: screens block, HUD does not).
+6. A confirm before anything destructive or that leaves a session: `UIDialog.Confirm(...)`.
+7. Art and sounds are placeholders: replace a file with one of the same name (`Assets/UI/ArenaUI/ASSETS.md`).
 
 ## Gotchas
 
-- Many references are public or serialized fields expected to be assigned in Unity. Null checks generally fail quietly, so broken Inspector wiring can look like "nothing happens."
-- `MenuController` hides `menuCanvas` as soon as a host or join starts; the lobby screen covers the gap. If the client connection stops while the menu scene is still up (a failed join, a lobby left or closed), the canvas is shown again.
-- Host and Tutorial refuse to start for a scene that is not in the build's scene list. That list comes from the active build profile (`Assets/Settings/Build Profiles/`), which stores scene paths: moving or renaming a scene means updating the profiles as well as the Build Settings list.
-- `PlayerHealthBillboard.Initialize(...)` must be called by another gameplay script; this component does not discover its character on its own.
-- `StaminaUI` assumes `barContainer` is assigned and that `barPrefab` has either a child named `Fill` with an `Image` or an `Image` on the root.
-- Namespace usage is mixed: `PlayerHealthBillboard`, `SingleEventSystemGuard` and `InGameMenu` are in `GAUNTLET.UI`, while `MenuController`, `MapSelectScreen`, `VelocityDisplay`, and `StaminaUI` are global namespace classes.
+- `MenuController` hides the scene's old uGUI canvas (`legacyMenuCanvas`) at start. Deleting that canvas from `MenuScreen` in the editor is safe.
+- `MapCatalog` was `MapSelectScreen` (same GUID); the map list in `MenuScreen` is on it. To make a map hostable, add it there and to the build's scene list.
+- The kit's sizes are for 1280 x 720; anything sized in `Gauntlet.uss` should be too.
+- `ArenaChrome.Apply` adds `.au-edge` children and focus callbacks; it is safe to call again.
+- Fonts: the kit's fonts are not in the project yet (`Assets/UI/ArenaUI/Fonts/README.txt`); Unity's default font is used until they are.
+- `KeyBindings` reserves Escape and Tab for the menus. Old key choices from the Input Manager axes (`Horizontal`, `Jump`, ...) are no longer read for the player.
+- `RoundController` still has its OnGUI line; it stands down while `MatchHud` runs (`RoundController.ReadoutDrawnByHud`).
+- `PlayerHealthBillboard.Initialize(...)` must be called by gameplay code. `StaminaUI` creates itself at startup and expects `barPrefab` with a `Fill` child or an `Image` on the root.
 
-## Where To Start
+## Where to start
 
-- Menu or connection button behavior: start with `MenuController.cs`.
-- Buttons that cannot be clicked, or duplicate EventSystem warnings: start with `SingleEventSystemGuard.cs`.
-- Escape overlay, cursor lock, quitting: `InGameMenu.cs`.
-- Speed or stamina HUD changes: start with `Speedometer.cs` and `StaminaUI.cs`, then inspect the assigned prefabs/scene objects in Unity.
-- Overhead health label changes: start with `PlayerHealthBillboard.cs` and find the gameplay code that calls `Initialize`.
+- A menu does nothing, or cannot be clicked: `UIRoot` (is the screen open? which is on top?), then `SingleEventSystemGuard`.
+- Escape, Tab, cursor lock: `UIRoot.HandleEscape`, `LobbyScreen.Poll`, `UIRoot.LateUpdate`.
+- Look and feel: `Gauntlet.uss`, then the kit's `ArenaComponents.uss` and `ArenaTokens.uss`.
+- Host / Join behaviour: `Menu/MenuController.cs`.
