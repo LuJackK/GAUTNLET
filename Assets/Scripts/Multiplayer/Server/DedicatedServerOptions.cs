@@ -41,6 +41,11 @@ namespace GAUNTLET.Networking
         public bool AllowMismatch;
         /// <summary>Allow the capture tool's sockets and threads (-diagnostics). Development builds only.</summary>
         public bool Diagnostics;
+        /// <summary>Stocks per player per round (-stocks); 0 is the default (3).</summary>
+        public int Stocks;
+        /// <summary>The N of the win rule (-rounds N: first to N; -bestof N: best of N); 0 is the default (first to 2).</summary>
+        public int Rounds;
+        public RoundWinRule WinRule = RoundWinRule.FirstTo;
         /// <summary>Start in the lobby hub and wait for the lobby owner to start (-lobby).</summary>
         public bool LobbyMode;
         /// <summary>Set when an argument could not be read; the server refuses to start.</summary>
@@ -59,6 +64,9 @@ namespace GAUNTLET.Networking
                 teamCount = Teams,
                 friendlyFire = FriendlyFire,
                 palette = Palette,
+                stocks = Stocks,
+                rounds = Rounds,
+                roundWinRule = WinRule,
             }.Sanitized();
         }
 
@@ -78,6 +86,7 @@ namespace GAUNTLET.Networking
                 return options;
 
             bool lan = false, noDiscovery = false, randomMap = false;
+            string roundsFlag = null;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -113,6 +122,9 @@ namespace GAUNTLET.Networking
                     case "-teams":
                     case "-palette":
                     case "-password":
+                    case "-stocks":
+                    case "-rounds":
+                    case "-bestof":
                         break;
                     default:
                         continue;
@@ -167,6 +179,25 @@ namespace GAUNTLET.Networking
                             options.Teams = teams;
                         else
                             options.Error = $"-teams '{value}' is not 0 (free-for-all) or 2 to {LobbyRules.MaxTeams}.";
+                        break;
+                    case "-stocks":
+                        if (int.TryParse(value, out int stocks) && stocks >= 1 && stocks <= StockLedger.MaxStartingStocks)
+                            options.Stocks = stocks;
+                        else
+                            options.Error = $"-stocks '{value}' is not a number from 1 to {StockLedger.MaxStartingStocks}.";
+                        break;
+                    case "-rounds":
+                    case "-bestof":
+                        if (roundsFlag != null && roundsFlag != flag)
+                            options.Error = "-rounds and -bestof cannot be used together.";
+                        else if (int.TryParse(value, out int rounds) && rounds >= 1 && rounds <= RoundSettings.MaxRounds)
+                        {
+                            options.Rounds = rounds;
+                            options.WinRule = flag == "-bestof" ? RoundWinRule.BestOf : RoundWinRule.FirstTo;
+                        }
+                        else
+                            options.Error = $"{args[i - 1]} '{value}' is not a number from 1 to {RoundSettings.MaxRounds}.";
+                        roundsFlag = flag;
                         break;
                     case "-palette":
                         if (int.TryParse(value, out int palette) && palette >= 0)

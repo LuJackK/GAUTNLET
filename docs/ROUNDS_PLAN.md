@@ -11,11 +11,11 @@ Status: December 2026. The plan for getting from today's code to round-based 3-s
 | E | Lobby and discovery hardening | Merged into `main`. **Not compiled or tested yet** |
 | CI | Unity CI on GitHub Actions (`docs/CI.md`) | Merged. Needs the `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` secrets before it can run |
 | 0 | Verify A, B, E and the round rules in Unity | **Next.** CI does this once the secrets are added, or a machine with Unity 6000.3.2f1 |
-| C | Round flow | Rules model done (`RoundLedger`, `RoundSettings`, `RoundRules`; tested under dotnet, not in Unity). Wiring not started: needs 0, and answers to the open questions below |
-| D | Match HUD and spectating | Not started. Needs C |
+| C | Round flow | Rules model (C1) and wiring (C2) done on a branch: `RoundController`, in-match map change, round broadcast, countdown freeze. **Not compiled in Unity**; pure parts tested under dotnet. Open questions below still unanswered: defaults kept |
+| D | Match HUD and spectating | Not started. Needs C (reads `RoundController.State`) |
 | F | Internet server list | Not started, optional, independent |
 
-A, B and E were written on a machine without Unity. All three were reviewed by reading only. E also compiled its Unity-free files with dotnet and ran LAN discovery over real sockets. `NetProtocol.Version` is 5 after the merge; `LanDiscovery.Protocol` is 2.
+A, B and E were written on a machine without Unity. All three were reviewed by reading only. E also compiled its Unity-free files with dotnet and ran LAN discovery over real sockets. `NetProtocol.Version` is 6 after C2 (5 before); `LanDiscovery.Protocol` is 3 (2 before).
 
 ```
 A ─┐
@@ -26,7 +26,7 @@ E ─┘                (F any time)
 ## 0. Verify the merged work (next)
 
 1. Open the project in Unity 6000.3.2f1 and fix any compile errors.
-2. Close the editor and run the play-mode tests (README, "Running the tests"). New or extended: `StockTests`, `MapPickerTests`, `LobbyTests`, `DedicatedServerTests`, `LoginCheckTests`.
+2. Close the editor and run the play-mode tests (README, "Running the tests"). New or extended: `StockTests`, `MapPickerTests`, `LobbyTests`, `DedicatedServerTests`, `LoginCheckTests`, `RoundRulesTests`, `RoundFlowTests`.
 3. Do the manual multi-machine checklist below.
 4. In the editor, line up the build scene lists: Map3 is in no build list (so Random never picks it); Tutorial is in the build profiles but not Build Settings; LobbyHub is in Build Settings but not the profiles (`Assets/Settings/Build Profiles/`).
 5. Delete the local feature branches once it checks out (`claude/stocks-elimination-*`, `claude/random-maps-*`, `claude/lobby-discovery-hardening-*`).
@@ -46,6 +46,7 @@ E ─┘                (F any time)
 11. Ownership on the `-lobby` server: first joiner owns it; when they leave the next joiner owns it; if everyone leaves mid-match or during the map load, the next joiner lands in the hub.
 12. Kill a server: it drops off the list within about 4 s. With two adapters (Wi-Fi plus Ethernet or VPN) the game is listed once and joinable.
 13. Stocks: in a match, ring out three times; the character disappears and does not come back. Random map: host with Random twice in a row and check the map changes.
+14. Rounds (C2): two players, host a lobby and start. Both see the top line count down with no characters, then both spawn. Ring the other player out three times: "wins the round", a pause, the next map, a new countdown. Win twice: "wins the match", then everyone is back in the hub. On a `-server` without `-lobby` the match restarts on the next map instead. A third player joining mid-countdown is spawned with the others at the fight.
 
 ## What A, B and E built
 
@@ -85,7 +86,7 @@ Still open (candidates for a later small task):
 - An emptied `-lobby` server keeps the last owner's settings and map for the next group. Decide whether it should reset to its command-line settings.
 - No ban after a kick: a kicked player can rejoin at once.
 
-## C. Round flow (next big task)
+## C. Round flow
 
 Needs 0 done and the open questions answered.
 
@@ -112,7 +113,22 @@ Needs 0 done and the open questions answered.
 - `RoundLedger` (server): phases `Countdown → Fighting → RoundOver → Intermission → Countdown …` or `→ MatchOver`, all in server ticks. A side is a player (free-for-all) or a team. A round is contested when two or more sides are present as the fight starts; it ends when one side or none is alive (none: a tie between the sides alive on the previous update). Best of N ends as soon as the leader cannot be caught, and goes to sudden death if the top is shared after N. An uncontested round (one player, one team, or an empty server) never ends: the lone side plays on, and the round restarts from its countdown when a second side arrives or the lone side is out. A free-for-all leaver keeps their wins on the board but cannot win; a reused client id starts from zero. Team wins survive any member leaving. Everyone leaving ends the match with no winner (a match nobody has joined yet waits).
 - `RoundRules.NextMap(settings, mode, specificMap, lastMap, pick)`: Specific with `RepeatSpecific` repeats; otherwise `pick(mode, lastMap)` (Specific re-picks as Random), falling back to the last map when the picker finds nothing.
 
-### C2. Wiring plan (next)
+### C2. Wiring (done, not compiled in Unity)
+
+What was built, and where it differs from the plan below:
+
+- `Match/RoundController.cs` (one per process, `GameSession.EnsureNetworkManager`). It syncs with the lobby lazily (`ServerSync`: from `PlaySceneReady`, every pre-tick and the spawn gate, whichever comes first), so the order of `PlaySceneReady` handlers does not matter. A new play scene in a match is `StartMatch` (ledger in None or MatchOver) or `BeginCountdown` (Intermission). The roster is mirrored every tick rather than from connection events.
+- Ticks: the ledger is updated on `TimeManager.OnPreTick`, not `OnPostTick`: ring-outs are checked in each character's `OnPostTick`, and updating before the next tick is what guarantees every ring-out of a tick is counted before the round is judged (two outs on one tick are a tie whatever the handler order).
+- Countdown freeze: option 1 (spawn at countdown end), with one change: only a **contested** countdown (two or more sides present) holds characters back. A lone player (direct play, the tutorial, the first joiner of an empty server) keeps their character, so solo play and the existing tests are unchanged. Characters are despawned when a hold starts and spawned when it ends (`ServerUpdateHold`). No `MoveData` change.
+- Stocks: `MatchState` keeps its automatic reset on a new scene; `RoundController` calls `ServerResetStocks` for `RoundRestarted`, `ReplayRound`, and at `FightStarted` only when a lone player used up their stocks during the countdown. The countdown starts before the reset, so the reset's spawns are held.
+- A's safety net (new round when a disconnect leaves nobody alive) is gone. A lone player who is out now restarts the round at once (`RoundRestarted`); `StockTests` was changed to expect that.
+- Settings: `LobbySettings.stocks`, `rounds`, `roundWinRule`, `roundTieRule`, `roundMapPolicy` (0 means default, so settings built field by field keep first to 2 and 3 stocks); `RoundSettings.FromLobby`. `MatchState.StartingStocks` reads the lobby. Server: `-stocks`, `-rounds` (first to N), `-bestof` (best of N). The owner can change them with `SetSettings`; no lobby screen control yet (D).
+- `Lobby.ServerChangeMap(map)` and `ServerPickNextMap(previous, mode)`. The same map again is **not** a reload, unlike the plan: FishNet does not load a global scene that is already loaded (`SceneManager.CanLoadScene`, no stacking), so it is played in place (despawn, then `ServerBeginMatch` on the same scene; pickups and moved objects are not reset). `Lobby.PlaySceneVersion` counts every scene declared ready, so `RoundController` sees the in-place restart, and calls `ServerResetStocks` itself there since `MatchState` only resets for a new scene handle. A map that fails to load falls back to the hub, or without one to the map just played. If `ServerChangeMap` refuses, the round is played on the current map.
+- `RoundStateBroadcast` (in `MatchTypes.cs`) as planned, plus `contested`. A stand-in OnGUI line on `RoundController` (`showReadout`) draws it until D.
+- Discovery: `LanServerInfo.stocks`, `rounds`, `bestOf`, `round`. The dedicated server's Ready line logs rounds and stocks.
+- Tests: `RoundFlowTests` (hosted lobby plus a roster-only "bot": contested countdown holds, round won, next round on the other pool map, match won, back to the hub; a leaver hands the round over and a first-to-1 match ends), `RoundRulesTests` (settings), `DedicatedServerTests` (arguments). Not run in Unity.
+
+The plan as it was written:
 
 A server `RoundController` (in `Match/`, created next to `MatchState` by `GameSession.EnsureNetworkManager`) owns a `RoundLedger` and is the only thing that calls it.
 

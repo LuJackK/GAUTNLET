@@ -92,6 +92,8 @@ namespace GAUNTLET.Networking
             Lobby.Instance.Bind(manager);
             // Stocks follow the lobby's phase; created with it so it hears every connection.
             _ = MatchState.Instance;
+            // Runs the match's rounds from the stock state; it must hear the same events.
+            _ = RoundController.Instance;
             // Before anyone can connect: it takes spawning over from the manager's PlayerSpawner.
             PlayerSpawnService.EnsureCreated();
             return manager;

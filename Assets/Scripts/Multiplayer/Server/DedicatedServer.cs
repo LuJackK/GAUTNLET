@@ -239,6 +239,7 @@ namespace GAUNTLET.Networking
                       $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={rules.maxPlayers}, " +
                       $"teams={(LobbyRules.TeamsEnabled(rules.teamCount) ? rules.teamCount.ToString() : "free-for-all")}, " +
                       $"friendlyFire={rules.friendlyFire}, palette={rules.palette}, " +
+                      $"rounds={(rules.roundWinRule == RoundWinRule.BestOf ? "best of" : "first to")} {rules.rounds}, stocks={rules.stocks}, " +
                       $"password={(lobby.ServerHasPassword ? "set" : "none")}, diagnostics={(diagnostics ? "on" : "off")}, " +
                       $"lanDiscovery={(_options.Advertise ? $"UDP {LanDiscovery.Port}" : "off")}.");
         }

@@ -254,28 +254,26 @@ namespace Fragsurf.ReplayHarness {
                 }
             }
 
-            for (int frame = 0; frame < 120 && owned != null && owned.IsSpawned; frame++)
+            // Raised after the character is despawned (in the same call), so checked first.
+            for (int frame = 0; frame < 600 && !wasEliminated; frame++)
                 yield return null;
-            Assert.IsTrue(owned == null || !owned.IsSpawned, "out of stocks: the character is despawned");
             Assert.IsTrue(wasEliminated, "PlayerEliminatedServer was raised");
             Assert.AreEqual(clientId, eliminated.clientId);
             Assert.AreEqual(EliminationReason.OutOfStocks, eliminated.reason);
-            Assert.IsFalse(_match.IsAlive(clientId));
-            Assert.AreEqual(0, _match.AliveCount);
+            Assert.IsFalse(eliminated.Alive);
 
-            // Nothing brings an eliminated player back during the round.
-            for (int frame = 0; frame < 120; frame++)
-                yield return null;
-            Assert.IsFalse(Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None).Any(c => c.IsOwner && c.IsSpawned),
-                "an eliminated player is not respawned");
-
-            Assert.IsTrue(_match.ServerResetStocks());
-            Assert.IsTrue(_match.IsAlive(clientId));
+            // Alone in the match, the round is uncontested: being out restarts it (RoundController)
+            // on the next tick, with full stocks and a new character. With an opponent the
+            // eliminated player would stay out until the next round (RoundFlowTests).
             owned = null;
             yield return WaitForOwned(c => owned = c);
-            Assert.NotNull(owned, "a reset spawns everyone again");
+            Assert.NotNull(owned, "a lone player who is out starts the round again");
+            Assert.IsTrue(_match.IsAlive(clientId));
             _match.TryGetPlayer(clientId, out me);
             Assert.AreEqual(stocks, me.stocks);
+
+            Assert.IsTrue(_match.ServerResetStocks(), "a reset in place still works");
+            Assert.IsTrue(_match.IsAlive(clientId));
         }
 
         private static IEnumerator WaitForOwned(System.Action<NetworkedCharacter> found) {
