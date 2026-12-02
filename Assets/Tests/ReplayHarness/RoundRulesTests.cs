@@ -548,5 +548,52 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual("Map2", RoundRules.NextMap(repeat, MapMode.Specific, "", "Map2", Pick),
                 "no specific map set: the last one");
         }
+
+        ///// Lobby settings /////
+
+        [Test]
+        public void LobbySettings_RoundFieldsDefaultWhenUnsetAndClampWhenOutOfRange() {
+            LobbySettings unset = new LobbySettings { map = "Map1" }.Sanitized();
+            Assert.AreEqual(StockLedger.DefaultStartingStocks, unset.stocks, "settings built field by field get the default stocks");
+            Assert.AreEqual(RoundSettings.DefaultRounds, unset.rounds);
+            Assert.AreEqual(RoundWinRule.FirstTo, unset.roundWinRule);
+            Assert.AreEqual(RoundTieRule.Draw, unset.roundTieRule);
+            Assert.AreEqual(RoundMapPolicy.RepeatSpecific, unset.roundMapPolicy);
+
+            LobbySettings wild = new LobbySettings {
+                stocks = 500, rounds = 1000,
+                roundWinRule = (RoundWinRule)9, roundTieRule = (RoundTieRule)9, roundMapPolicy = (RoundMapPolicy)9,
+            }.Sanitized();
+            Assert.AreEqual(StockLedger.MaxStartingStocks, wild.stocks);
+            Assert.AreEqual(RoundSettings.MaxRounds, wild.rounds);
+            Assert.AreEqual(RoundWinRule.FirstTo, wild.roundWinRule);
+            Assert.AreEqual(RoundTieRule.Draw, wild.roundTieRule);
+            Assert.AreEqual(RoundMapPolicy.RepeatSpecific, wild.roundMapPolicy);
+
+            Assert.AreEqual(StockLedger.DefaultStartingStocks, LobbySettings.Default("Map1").stocks);
+            Assert.AreEqual(RoundSettings.DefaultRounds, LobbySettings.Default("Map1").rounds);
+        }
+
+        [Test]
+        public void FromLobby_TakesTheRulesFromTheLobbyAndThePhaseLengthsFromTheTickRate() {
+            LobbySettings lobby = new LobbySettings {
+                stocks = 5, rounds = 3,
+                roundWinRule = RoundWinRule.BestOf, roundTieRule = RoundTieRule.Replay, roundMapPolicy = RoundMapPolicy.AlwaysRepick,
+            };
+            RoundSettings s = RoundSettings.FromLobby(lobby, 60);
+            Assert.AreEqual(5, s.stocks);
+            Assert.AreEqual(3, s.rounds);
+            Assert.AreEqual(RoundWinRule.BestOf, s.winRule);
+            Assert.AreEqual(RoundTieRule.Replay, s.tieRule);
+            Assert.AreEqual(RoundMapPolicy.AlwaysRepick, s.mapPolicy);
+            Assert.AreEqual(RoundSettings.Default(60).countdownTicks, s.countdownTicks);
+            Assert.AreEqual(180u, s.countdownTicks, "3 s at 60 Hz");
+            Assert.AreEqual(240u, s.roundOverTicks, "4 s at 60 Hz");
+
+            RoundSettings defaults = RoundSettings.FromLobby(default, 60);
+            Assert.AreEqual(StockLedger.DefaultStartingStocks, defaults.stocks);
+            Assert.AreEqual(RoundSettings.DefaultRounds, defaults.rounds);
+            Assert.AreEqual(RoundWinRule.FirstTo, defaults.winRule);
+        }
     }
 }

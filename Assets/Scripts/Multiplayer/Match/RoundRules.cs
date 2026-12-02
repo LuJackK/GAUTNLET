@@ -91,11 +91,11 @@ namespace GAUNTLET.Networking
     }
 
     /// <summary>
-    /// The rules of a round-based match. Plain data, owner-editable later through
-    /// <see cref="LobbySettings"/>: the intended fields there are <c>stocks</c>, <c>rounds</c>,
-    /// <c>roundWinRule</c>, <c>roundTieRule</c> and <c>roundMapPolicy</c>. The phase lengths are
-    /// in server ticks and are worked out from seconds with <see cref="Default"/>/<see cref="SecondsToTicks"/>
-    /// on the server, which knows its tick rate.
+    /// The rules of a round-based match. Plain data. The owner edits the rules part through
+    /// <see cref="LobbySettings"/> (<c>stocks</c>, <c>rounds</c>, <c>roundWinRule</c>,
+    /// <c>roundTieRule</c>, <c>roundMapPolicy</c>; see <see cref="FromLobby"/>). The phase lengths
+    /// are in server ticks and are worked out from seconds with <see cref="Default"/>/<see cref="SecondsToTicks"/>
+    /// on the server, which knows its tick rate; they are not editable yet.
     /// </summary>
     [Serializable]
     public struct RoundSettings
@@ -136,6 +136,22 @@ namespace GAUNTLET.Networking
                 roundOverTicks = SecondsToTicks(DefaultRoundOverSeconds, tickRate),
                 resultsTicks = SecondsToTicks(DefaultResultsSeconds, tickRate),
             }.Sanitized();
+        }
+
+        /// <summary>
+        /// The session's round rules: the <see cref="Default"/> phase lengths at <paramref name="tickRate"/>,
+        /// with stocks, rounds, win rule, tie rule and map policy from the lobby's settings.
+        /// </summary>
+        public static RoundSettings FromLobby(LobbySettings lobby, int tickRate)
+        {
+            lobby = lobby.Sanitized();
+            RoundSettings s = Default(tickRate);
+            s.stocks = lobby.stocks;
+            s.rounds = lobby.rounds;
+            s.winRule = lobby.roundWinRule;
+            s.tieRule = lobby.roundTieRule;
+            s.mapPolicy = lobby.roundMapPolicy;
+            return s.Sanitized();
         }
 
         /// <summary>Whole ticks for <paramref name="seconds"/> at <paramref name="tickRate"/>, rounded up, within <see cref="MaxPhaseTicks"/>.</summary>

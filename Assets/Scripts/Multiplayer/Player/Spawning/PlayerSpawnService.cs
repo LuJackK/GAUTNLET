@@ -84,7 +84,7 @@ namespace GAUNTLET.Networking
             _lobby = Lobby.Instance;
             _lobby.ManagerBound += OnManagerBound;
             _lobby.PlaySceneReady += OnPlaySceneReady;
-            _lobby.PlaySceneLeaving += DespawnAll;
+            _lobby.PlaySceneLeaving += ServerDespawnAll;
             _lobby.Changed += OnLobbyChanged;
             if (_lobby.Manager != null)
                 OnManagerBound(_lobby.Manager);
@@ -99,7 +99,7 @@ namespace GAUNTLET.Networking
             {
                 _lobby.ManagerBound -= OnManagerBound;
                 _lobby.PlaySceneReady -= OnPlaySceneReady;
-                _lobby.PlaySceneLeaving -= DespawnAll;
+                _lobby.PlaySceneLeaving -= ServerDespawnAll;
                 _lobby.Changed -= OnLobbyChanged;
             }
 
@@ -179,8 +179,11 @@ namespace GAUNTLET.Networking
                 QueueSpawn(conn);
         }
 
-        // The play scene is about to be replaced: nobody keeps a character from the old one.
-        private void DespawnAll()
+        /// <summary>
+        /// Server: takes every character away. Before the play scene is replaced, and when a
+        /// round's countdown starts (<see cref="RoundController"/>: nobody moves until the fight).
+        /// </summary>
+        public void ServerDespawnAll()
         {
             if (networkManager == null || !networkManager.IsServerStarted)
                 return;
@@ -236,6 +239,9 @@ namespace GAUNTLET.Networking
                         // Out of the round (eliminated, or joined after it began): no character
                         // until the next one. MatchState logs why.
                         if (!MatchState.MaySpawn(clientId))
+                            yield break;
+                        // A round's countdown: everyone is spawned when the fight starts.
+                        if (RoundController.HoldsSpawns())
                             yield break;
                         Spawn(conn);
                         yield break;

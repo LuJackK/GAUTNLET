@@ -34,8 +34,6 @@ namespace GAUNTLET.Networking
     {
         private static MatchState _instance;
 
-        [Tooltip("Stocks each player starts a round with. Takes effect at the next round (reset).")]
-        [SerializeField] private int startingStocks = StockLedger.DefaultStartingStocks;
         [SerializeField] private bool logChanges = true;
 
         private readonly StockLedger _ledger = new StockLedger();
@@ -82,12 +80,12 @@ namespace GAUNTLET.Networking
         /// <summary>For tests.</summary>
         internal StockLedger Ledger => _ledger;
 
-        /// <summary>Server: stocks each player gets at the next reset (1 to 99).</summary>
-        public int StartingStocks
-        {
-            get => StockLedger.ClampStocks(startingStocks);
-            set => startingStocks = StockLedger.ClampStocks(value);
-        }
+        /// <summary>
+        /// Server: stocks each player gets at the next reset (1 to 99): the lobby's
+        /// <see cref="LobbySettings.stocks"/>, which the owner sets in the lobby and <c>-stocks</c> sets on a server.
+        /// </summary>
+        public int StartingStocks =>
+            _lobby != null ? StockLedger.ClampStocks(_lobby.Settings.stocks) : StockLedger.DefaultStartingStocks;
 
         /// <summary>Anything in the state changed. Raised on every peer.</summary>
         public event Action Changed;
@@ -197,6 +195,13 @@ namespace GAUNTLET.Networking
                 spawner.ServerSpawnMissing();
             return true;
         }
+
+        /// <summary>
+        /// Server: makes sure the stock round belongs to the scene being played (starting one for
+        /// a new play scene) before anyone asks who is alive. True when a round is running.
+        /// <see cref="RoundController"/> calls it every tick.
+        /// </summary>
+        public bool ServerEnsureRound() => ServerRefresh();
 
         // Brings the round in line with the lobby: none outside a match, a new one for a new
         // play scene. True when a round is running. Cheap; called before every server decision.
@@ -333,16 +338,7 @@ namespace GAUNTLET.Networking
                     Debug.Log($"[Match] Client {clientId} left the round (eliminated, #{player.eliminationOrder} out). {_ledger.AliveCount} player(s) left.");
                 PlayerEliminatedServer?.Invoke(player);
             }
-
-            // Nobody left in the round (everyone who played has gone): start a fresh one, so the
-            // next people to join a server that runs one long match play instead of spectating.
-            // A round with someone still in it is round code's to end.
-            if (Active && _ledger.AliveCount == 0)
-            {
-                if (logChanges)
-                    Debug.Log("[Match] Nobody is left in the round; starting a new one.");
-                ServerResetRound(excludeClientId: clientId);
-            }
+            // Who won, a lone player left, or everyone gone: RoundController decides on its next tick.
         }
 
         private void OnLobbyChanged()

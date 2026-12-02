@@ -42,6 +42,32 @@ namespace Fragsurf.ReplayHarness {
             Assert.IsNotNull(DedicatedServerOptions.Parse(new[] { "-server", "-port" }, false).Error);
             Assert.IsNotNull(DedicatedServerOptions.Parse(new[] { "-server", "-map", "-port", "9000" }, false).Error);
             Assert.IsNotNull(DedicatedServerOptions.Parse(new[] { "-server", "-maxplayers", "0" }, false).Error);
+            Assert.IsNotNull(DedicatedServerOptions.Parse(new[] { "-server", "-stocks", "0" }, false).Error);
+            Assert.IsNotNull(DedicatedServerOptions.Parse(new[] { "-server", "-stocks", "100" }, false).Error);
+            Assert.IsNotNull(DedicatedServerOptions.Parse(new[] { "-server", "-rounds", "0" }, false).Error);
+            Assert.IsNotNull(DedicatedServerOptions.Parse(new[] { "-server", "-bestof", "x" }, false).Error);
+            Assert.IsNotNull(DedicatedServerOptions.Parse(new[] { "-server", "-rounds", "3", "-bestof", "5" }, false).Error,
+                "first-to and best-of together");
+        }
+
+        [Test]
+        public void Options_ReadTheRoundRules() {
+            LobbySettings defaults = DedicatedServerOptions.Parse(new[] { "-server" }, false).ToLobbySettings();
+            Assert.AreEqual(StockLedger.DefaultStartingStocks, defaults.stocks);
+            Assert.AreEqual(RoundSettings.DefaultRounds, defaults.rounds);
+            Assert.AreEqual(RoundWinRule.FirstTo, defaults.roundWinRule);
+
+            DedicatedServerOptions firstTo = DedicatedServerOptions.Parse(new[] { "-server", "-stocks", "5", "-rounds", "3" }, false);
+            Assert.IsNull(firstTo.Error);
+            LobbySettings firstToRules = firstTo.ToLobbySettings();
+            Assert.AreEqual(5, firstToRules.stocks);
+            Assert.AreEqual(3, firstToRules.rounds);
+            Assert.AreEqual(RoundWinRule.FirstTo, firstToRules.roundWinRule);
+
+            DedicatedServerOptions bestOf = DedicatedServerOptions.Parse(new[] { "-server", "-bestof", "5" }, false);
+            Assert.IsNull(bestOf.Error);
+            Assert.AreEqual(5, bestOf.ToLobbySettings().rounds);
+            Assert.AreEqual(RoundWinRule.BestOf, bestOf.ToLobbySettings().roundWinRule);
         }
 
         [UnityTest]

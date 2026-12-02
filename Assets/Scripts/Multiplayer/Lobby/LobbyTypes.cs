@@ -174,6 +174,19 @@ namespace GAUNTLET.Networking
         public bool friendlyFire;
         /// <summary>Index into the palettes on PlayerMaterialManager.</summary>
         public int palette;
+        /// <summary>
+        /// Stocks each player starts a round with, 1 to <see cref="StockLedger.MaxStartingStocks"/>.
+        /// 0 (an unset field) becomes <see cref="StockLedger.DefaultStartingStocks"/>.
+        /// </summary>
+        public int stocks;
+        /// <summary>
+        /// The N of <see cref="roundWinRule"/> (first to N, best of N), 1 to <see cref="RoundSettings.MaxRounds"/>.
+        /// 0 (an unset field) becomes <see cref="RoundSettings.DefaultRounds"/>.
+        /// </summary>
+        public int rounds;
+        public RoundWinRule roundWinRule;
+        public RoundTieRule roundTieRule;
+        public RoundMapPolicy roundMapPolicy;
 
         public static LobbySettings Default(string map, string name = null)
         {
@@ -202,6 +215,15 @@ namespace GAUNTLET.Networking
             s.maxPlayers = Math.Min(s.maxPlayers, LobbyRules.MaxPlayersLimit);
             s.teamCount = s.teamCount < 2 ? 0 : Math.Min(s.teamCount, LobbyRules.MaxTeams);
             s.palette = Math.Max(0, s.palette);
+            // Settings built field by field elsewhere leave the round fields at 0: that means the default.
+            s.stocks = s.stocks <= 0 ? StockLedger.DefaultStartingStocks : StockLedger.ClampStocks(s.stocks);
+            s.rounds = s.rounds <= 0 ? RoundSettings.DefaultRounds : Math.Min(s.rounds, RoundSettings.MaxRounds);
+            if (s.roundWinRule != RoundWinRule.FirstTo && s.roundWinRule != RoundWinRule.BestOf)
+                s.roundWinRule = RoundWinRule.FirstTo;
+            if (s.roundTieRule != RoundTieRule.Draw && s.roundTieRule != RoundTieRule.Replay)
+                s.roundTieRule = RoundTieRule.Draw;
+            if (s.roundMapPolicy != RoundMapPolicy.RepeatSpecific && s.roundMapPolicy != RoundMapPolicy.AlwaysRepick)
+                s.roundMapPolicy = RoundMapPolicy.RepeatSpecific;
             return s;
         }
 

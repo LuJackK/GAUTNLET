@@ -31,6 +31,13 @@ namespace GAUNTLET.Networking
         /// <summary>The server's build id and network protocol, so the list can say who can join.</summary>
         public string build;
         public int netProtocol;
+        /// <summary>Stocks per player per round.</summary>
+        public int stocks;
+        /// <summary>The N of the win rule: first to N rounds, or best of N when <see cref="bestOf"/>.</summary>
+        public int rounds;
+        public bool bestOf;
+        /// <summary>The round being played, from 1; 0 outside a match.</summary>
+        public int round;
 
         /// <summary>Where the answer came from. Filled in by the browser, never sent.</summary>
         [NonSerialized] public string address;
@@ -75,7 +82,7 @@ namespace GAUNTLET.Networking
     {
         public const int Port = 47777;
         /// <summary>Raised when the question or the answer changes shape; other versions are ignored.</summary>
-        public const int Protocol = 2;
+        public const int Protocol = 3;
 
         private static readonly byte[] RequestMagic = Encoding.ASCII.GetBytes("GNTL?");
         private static readonly byte[] ReplyMagic = Encoding.ASCII.GetBytes("GNTL!");
@@ -290,7 +297,8 @@ namespace GAUNTLET.Networking
         {
             return a.name != b.name || a.map != b.map || a.players != b.players || a.maxPlayers != b.maxPlayers ||
                    a.teamCount != b.teamCount || a.phase != b.phase || a.port != b.port ||
-                   a.hasPassword != b.hasPassword || a.build != b.build || a.netProtocol != b.netProtocol;
+                   a.hasPassword != b.hasPassword || a.build != b.build || a.netProtocol != b.netProtocol ||
+                   a.stocks != b.stocks || a.rounds != b.rounds || a.bestOf != b.bestOf || a.round != b.round;
         }
 
         private void CollectTargets()

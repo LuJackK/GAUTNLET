@@ -58,4 +58,33 @@ namespace GAUNTLET.Networking
         public bool joinOpen;
         public MatchPlayer[] players;
     }
+
+    /// <summary>
+    /// Server to everyone: where the match's round flow is (<see cref="RoundController"/>), sent
+    /// on every change and to each joiner. Times are server ticks, so every screen counts down to
+    /// the same tick (compare with the server tick as the client estimates it).
+    /// </summary>
+    public struct RoundStateBroadcast : IBroadcast
+    {
+        public RoundPhase phase;
+        /// <summary>The round being played or last played, from 1. 0 outside a match.</summary>
+        public int round;
+        public int roundsPlayed;
+        public uint phaseStartTick;
+        /// <summary>Tick the countdown, round-over pause or results end on; 0 for an untimed phase.</summary>
+        public uint phaseEndTick;
+        /// <summary>The round is contested: two or more sides were present as the fight started.</summary>
+        public bool contested;
+        public RoundOutcome lastOutcome;
+        /// <summary>Side that won the last round, or <see cref="RoundLedger.NoSide"/>.</summary>
+        public int lastWinner;
+        /// <summary>Sides that went out together in the last drawn round.</summary>
+        public int[] lastTied;
+        /// <summary>Side that won the match, or <see cref="RoundLedger.NoSide"/>.</summary>
+        public int matchWinner;
+        /// <summary>Sides are teams (team indices); otherwise they are client ids.</summary>
+        public bool teams;
+        public RoundScore[] scores;
+        public RoundSettings settings;
+    }
 }

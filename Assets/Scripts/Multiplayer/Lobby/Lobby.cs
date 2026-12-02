@@ -103,6 +103,12 @@ namespace GAUNTLET.Networking
         /// is a hub), the map during a match, invalid while loading or without a hub.
         /// </summary>
         public Scene PlayScene { get; private set; }
+        /// <summary>
+        /// Server only: counts up each time a play scene is declared ready (hub or map), also when
+        /// the same map is played again in place (<see cref="ServerChangeMap"/>), where the
+        /// scene and its handle stay the same. Never reset, so it is never mistaken for an old one.
+        /// </summary>
+        public int PlaySceneVersion { get; private set; }
         /// <summary>The lobby phase is being played in the hub scene right now. Known on every peer.</summary>
         public bool InHub { get; private set; }
         /// <summary>This session plays its lobby phase in the hub, so Return to lobby exists. Known on every peer.</summary>
@@ -337,10 +343,56 @@ namespace GAUNTLET.Networking
         /// build fits. Does not load anything; pass the result to whatever changes the scene.
         /// </summary>
         /// <param name="previous">The map just played; <see cref="LastMap"/> is the usual value.</param>
-        public string ServerPickNextMap(string previous)
+        public string ServerPickNextMap(string previous) => ServerPickNextMap(previous, _settings.mapMode);
+
+        /// <summary>
+        /// <see cref="ServerPickNextMap(string)"/> as if the map mode were <paramref name="mode"/>:
+        /// round code picks with <see cref="MapMode.Random"/> when a Specific session re-picks every
+        /// round (<see cref="RoundMapPolicy.AlwaysRepick"/>).
+        /// </summary>
+        public string ServerPickNextMap(string previous, MapMode mode)
         {
-            List<string> candidates = MapPicker.Candidates(_settings, RandomMapsInBuild(), Application.CanStreamedLevelBeLoaded);
+            LobbySettings settings = _settings;
+            settings.mapMode = mode;
+            // An empty pool picks as Random.
+            settings = settings.Sanitized();
+            List<string> candidates = MapPicker.Candidates(settings, RandomMapsInBuild(), Application.CanStreamedLevelBeLoaded);
             return _mapPicker.Pick(candidates, previous);
+        }
+
+        /// <summary>
+        /// Match to match: loads another map (or the same one again, from scratch) in place of the
+        /// one being played, for the next round. Characters are despawned before
+        /// (<see cref="PlaySceneLeaving"/>) and spawned in the new map after (<see cref="PlaySceneReady"/>),
+        /// as for <see cref="ServerStartMatch()"/>. Only during a match and while no other scene is
+        /// loading. False when it cannot (not the server, not in a match, unknown map).
+        /// </summary>
+        public bool ServerChangeMap(string map)
+        {
+            if (!IsServer || Phase != LobbyPhase.InMatch || _loadRoutine != null)
+                return false;
+            if (!LobbyRules.IsPlayableMap(map, Application.CanStreamedLevelBeLoaded))
+            {
+                Debug.LogError($"Lobby: map '{map}' is not a playable scene in the build's scene list; the map cannot change.");
+                return false;
+            }
+
+            // FishNet does not load a global scene that is already loaded (no stacking), so the
+            // same map again is played in place: everyone's character goes and comes back, the
+            // scene itself (pickups, moved objects) is not reset.
+            if (PlayScene.IsValid() && PlayScene.isLoaded && PlayScene.name == map)
+            {
+                Debug.Log($"[Lobby] Playing {map} again (in place).");
+                PlaySceneLeaving?.Invoke();
+                ServerBeginMatch(PlayScene);
+                return true;
+            }
+
+            Debug.Log($"[Lobby] Changing the map to {map}.");
+            // If it fails to load, try the map just played rather than leaving a hub-less server with no scene.
+            string fallback = !string.IsNullOrEmpty(_lastMap) && _lastMap != map ? _lastMap : null;
+            _loadRoutine = StartCoroutine(LoadPlayScene(map, toMatch: true, fallbackMap: fallback));
+            return true;
         }
 
         /// <summary>Every playable map in the build's scene list, in build order.</summary>
@@ -378,7 +430,9 @@ namespace GAUNTLET.Networking
             return true;
         }
 
-        private IEnumerator LoadPlayScene(string sceneName, bool toMatch)
+        // From the lobby phase or a match (ServerChangeMap) to a map, or from a match to the hub.
+        // fallbackMap: a map to load instead when sceneName fails and there is no hub to go back to.
+        private IEnumerator LoadPlayScene(string sceneName, bool toMatch, string fallbackMap = null)
         {
             // Characters belong to the scene being left; take them away before it unloads.
             PlaySceneLeaving?.Invoke();
@@ -422,6 +476,8 @@ namespace GAUNTLET.Networking
                 CurrentMap = string.Empty;
                 if (toMatch && _useHub)
                     _loadRoutine = StartCoroutine(LoadPlayScene(LobbyRules.HubSceneName, toMatch: false));
+                else if (toMatch && !string.IsNullOrEmpty(fallbackMap))
+                    _loadRoutine = StartCoroutine(LoadPlayScene(fallbackMap, toMatch: true));
                 else
                     SetPhaseServer(LobbyPhase.Lobby);
                 yield break;
@@ -444,6 +500,7 @@ namespace GAUNTLET.Networking
         private void ServerBeginHub(Scene hub)
         {
             PlayScene = hub;
+            PlaySceneVersion++;
             InHub = true;
             CurrentMap = string.Empty;
             Phase = LobbyPhase.Lobby;
@@ -459,6 +516,7 @@ namespace GAUNTLET.Networking
         public void ServerBeginMatch(Scene scene)
         {
             PlayScene = scene;
+            PlaySceneVersion++;
             InHub = false;
             if (string.IsNullOrEmpty(_settings.map))
                 _settings.map = scene.name;
@@ -733,8 +791,15 @@ namespace GAUNTLET.Networking
                 hasPassword = ServerHasPassword,
                 build = BuildIdentity.Id,
                 netProtocol = NetProtocol.Version,
+                stocks = _settings.stocks,
+                rounds = _settings.rounds,
+                bestOf = _settings.roundWinRule == RoundWinRule.BestOf,
+                round = Phase == LobbyPhase.Lobby ? 0 : RoundController.CurrentRound,
             });
         }
+
+        /// <summary>Server: the LAN answer is rebuilt now (round code calls it when the round changes).</summary>
+        public void ServerRefreshAdvertisement() => UpdateAdvertisement();
 
         private void ResetSession()
         {
