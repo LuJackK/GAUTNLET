@@ -115,7 +115,8 @@ public class PlayerCamera : MonoBehaviour
 		}
 
 		Quaternion rotation = aiming.ViewRotation;
-		Vector3 pivot = target.position + pivotOffset;
+		// CorrectionOffset: the camera follows the drawn player while a correction is smoothed out.
+		Vector3 pivot = target.position + pivotOffset + (_character != null ? _character.CorrectionOffset : Vector3.zero);
 
 		// Step sideways to the shoulder first, so a wall beside the player cannot end up between the two.
 		Vector3 shoulder = pivot;

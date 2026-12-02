@@ -11,6 +11,7 @@ All in `Assets/Scripts/Gameplay/Player/Movement/`.
 | `SurfCharacter.cs` | The component. `SimulationTick` is the entry point: input, parry and melee state, crouch, movement, melee hits. Also startup, respawn and loading a saved state |
 | `SurfCharacter.Melee.cs` | The heavy melee and parry state machines, and the melee hit queries the host resolves |
 | `SurfCharacter.Hitstun.cs` | Knockback-mode hitstun: what the rules see of the input, the cancel rule, the recovery buffer, and `ReceiveLaunch` (host) |
+| `SurfCharacter.Hitlag.cs` | Knockback-mode hitlag: the hold before a launch flies, and the puncher's hold |
 | `SurfCharacter.Presentation.cs` | `Update`: applies the simulated state to the transforms, view height and renderer |
 | `SurfCharacter.Standalone.cs` | Stepping the simulation when no network session is running (offline play) |
 | `SurfController.Deadlock.cs` | `ProcessMovement`, the movement tick: timers, dash, jumps, ground and air movement, slides |
@@ -150,6 +151,26 @@ Trades: two players whose punches hit each other on the same host tick both land
 Shown by `StaminaUI` (STUNNED under the percentage, with a bar that empties), `PlayerHealthBillboard` (STUNNED flashing over the name of other players, from the state this peer shows for them) and `KnockbackTestPanel` (the hitstun of each launch).
 
 Determinism: hitstun adds no physics queries and turns some off. It still changes what happens after a launch, so a paired LAN capture of launched players hitting walls, floors and each other, through `trace_report.py --gate`, is needed before it counts as safe.
+
+### Hitlag
+
+A hit holds the player hit still for a moment before its launch flies, and holds the puncher too. Besides the impact it gives, it hides the time a hit takes to reach a joiner: the host decides the hit, and the joiner hears of it only from a reconcile several ticks later. Without hitlag that reconcile puts them partway along the launch; with it, the reconcile usually arrives during the hold, so the replay releases the whole launch from the point of impact.
+
+| `MoveData` field | |
+|---|---|
+| `hitlagTicks` | Held ticks left. Set only by the host |
+| `pendingLaunch` | The launch velocity released when the hold ends (zero for the puncher, who keeps their velocity) |
+| `punchStopTicks` | Ticks until a landed punch stops its puncher. Set only by the host |
+| `punchStopHitlag` | The puncher's hitlag, started by that stop |
+
+- `ReceiveLaunch` (host) still cancels what the player was doing and starts hitstun at once, but zeroes their velocity and puts the launch in `pendingLaunch` with `hitlagTicks`. `NetworkedCharacter.ApplyKnockbackHitServer` then holds the puncher (`ApplyAttackerHitlag`, `attackerHitlagShare` of it; punches only, not rockets or slams), or the player who parried a reflected punch.
+- A held tick (`HoldForHitlag`, the first thing `SimulationTick` does) follows only the look angles and records the input; nothing moves and no timer runs, hitstun included. Presses near the end of a hold with no hitstun after it (the puncher) go to the recovery buffer. The last held tick adds `pendingLaunch` to the velocity, so the next tick flies.
+- A hit during the hold replaces the pending launch and keeps the longer hold.
+- The puncher's hit stop is late and gradual on purpose. Whether a punch landed is decided on the host, so a joiner learns it from a reconcile, and anything the hit does to the puncher's movement before then is pulled back. A landed punch keeps lunging at full speed for `punchHitStopDelaySeconds` (0.1 s, `punchStopTicks`), then brakes at `punchHitBrake` (80 m/s²) down to `punchHitEndSpeed` (0), and the lunge ends there; only then does the puncher's hitlag start (`punchStopHitlag`, from `ApplyAttackerHitlag`). A correction that arrives inside the delay costs nothing; one that arrives later costs the braking done so far, which grows with the square of the lateness (½ × brake × late²: 0.4 m at 0.1 s late) instead of the full lunge speed times it with a dead stop (2.2 m). The owner's correction smoothing draws that over `correctionSmoothingTime`. The cost is a carry past the point of contact. `punchHitBrake` 0 is a dead stop.
+- The simulation must give the same velocity on the host, on a fresh tick and in a replay, so nothing here depends on whether a tick is replayed. Only the drawing does (correction smoothing).
+- Hit confirm (presentation only, on a joiner): when the joiner's own lunge visibly touches another player as drawn on their screen, that player's model is held at the contact point (`hitConfirmHoldSeconds`, 0.3 s at most) until the host's hitlag for them arrives, and the hit sound plays. It only queries the drawn hurtboxes; the host still decides the hit. A punch the host decides missed lets go after the hold.
+- Length: `seconds = clamp(hitlagBaseSeconds + speed × hitlagSecondsPerSpeed, 0, hitlagMaxSeconds)` (`KnockbackMath.HitlagSeconds`), in whole ticks. Defaults 0.1 s, 0.003 s per m/s, 0.25 s: a punch at 0% about 0.12 s, at 100% about 0.18 s. `combat.hitlagEnabled` off: launches fly at once, as before.
+- Presentation: the model shakes while held (`hitlagShakeAmplitude`, `hitlagShakeFrequency` on `SurfCharacter`). The owner on a client draws a correction (the pull back to the point of impact, or any other) over `correctionSmoothingTime` instead of at once: the root, hurtboxes and sweeps stay exact, only the model and camera are drawn offset (`CorrectionOffset`). Corrections over `correctionSnapDistance` (a respawn) show at once.
 
 ### Blast zones
 

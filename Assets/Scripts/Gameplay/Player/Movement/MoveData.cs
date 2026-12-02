@@ -172,6 +172,19 @@ namespace Fragsurf.Movement {
         public int hitstunBufferedPresses = 0;
         public int hitstunHeldLock = 0;
 
+        // Hitlag (Knockback mode; SurfCharacter.Hitlag.cs). Ticks this player is held still after a
+        // hit, set only by the host. pendingLaunch is the launch velocity a victim gets when its
+        // hitlag ends (zero for an attacker, who just resumes).
+        public int hitlagTicks = 0;
+        public Vector3 pendingLaunch = Vector3.zero;
+
+        // Hit brake (SurfCharacter.Melee.cs). A landed punch starts braking its puncher this many
+        // ticks after the hit, not at once, so a joiner hears of the hit before their predicted lunge
+        // and the host's part ways. When the braked lunge ends, holds them for punchStopHitlag
+        // ticks. Set only by the host.
+        public int punchStopTicks = 0;
+        public int punchStopHitlag = 0;
+
         // One-frame events for animation/VFX
         public bool dashStartedThisFrame = false;
         public bool doubleJumpedThisFrame = false;

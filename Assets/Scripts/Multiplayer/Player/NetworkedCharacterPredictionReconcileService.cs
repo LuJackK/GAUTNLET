@@ -198,7 +198,11 @@ namespace Fragsurf.Movement {
                 SlamCharges = (state != null) ? state.slamCharges : 0,
                 HitstunTicks = (state != null) ? state.hitstunTicks : 0,
                 HitstunBufferedPresses = (state != null) ? state.hitstunBufferedPresses : 0,
-                HitstunHeldLock = (state != null) ? state.hitstunHeldLock : 0
+                HitstunHeldLock = (state != null) ? state.hitstunHeldLock : 0,
+                HitlagTicks = (state != null) ? state.hitlagTicks : 0,
+                PendingLaunch = (state != null) ? state.pendingLaunch : Vector3.zero,
+                PunchStopTicks = (state != null) ? state.punchStopTicks : 0,
+                PunchStopHitlag = (state != null) ? state.punchStopHitlag : 0
             };
 
             NetcodeTraceRecorder.Record(_owner, "snapshotBuilt", frame, state, data.LastInput, true, sourceTick: frame);
@@ -396,6 +400,10 @@ namespace Fragsurf.Movement {
             state.hitstunTicks = reconcileData.HitstunTicks;
             state.hitstunBufferedPresses = reconcileData.HitstunBufferedPresses;
             state.hitstunHeldLock = reconcileData.HitstunHeldLock;
+            state.hitlagTicks = reconcileData.HitlagTicks;
+            state.pendingLaunch = reconcileData.PendingLaunch;
+            state.punchStopTicks = reconcileData.PunchStopTicks;
+            state.punchStopHitlag = reconcileData.PunchStopHitlag;
 
             return state;
         }

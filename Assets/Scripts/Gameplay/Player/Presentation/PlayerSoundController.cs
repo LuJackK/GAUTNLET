@@ -180,6 +180,13 @@ namespace Fragsurf.Movement {
             _activeLayers.Clear();
         }
 
+        // A joiner's own punch: the hit is decided on the host and never reaches this client as a
+        // meleeHitThisFrame, so the hit sound plays when the punch visibly lands instead.
+        public void PlayMeleeHitConfirm() {
+            EnsureAudioSource();
+            meleeCollideWithPlayerSounds.Play(this);
+        }
+
         public void ApplyState(MoveData state, MoveData prevState, bool isNewTick) {
             if (!isNewTick)
                 return;

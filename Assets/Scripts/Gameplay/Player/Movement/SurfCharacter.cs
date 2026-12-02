@@ -357,6 +357,9 @@ namespace Fragsurf.Movement {
             SyncColliderShapeFromMoveData();
             _prevState = state.Clone();
             _prevState.renderCrouchLerp = _prevState.crouchLerp;
+            // Presentation bookkeeping on fresh ticks only; the simulation never reads it.
+            if (allowGameplaySideEffects)
+                NoteFreshTickStart(state.frame, state.origin);
             _currentMovementQueryDiagnostics = string.Empty;
             _currentMeleeQueryDiagnostics = string.Empty;
 
@@ -372,6 +375,14 @@ namespace Fragsurf.Movement {
             state.parryCooldownReadyThisFrame = false;
 
             _colliderObject.transform.rotation = Quaternion.identity;
+
+            // Hitlag: a hit holds the player still, every timer included (SurfCharacter.Hitlag.cs).
+            if (HoldForHitlag(state, input, RecoveryBufferTicks(movementConfig.combat, deltaTime))) {
+                StoreSimulationDiagnostics(input.frame, state);
+                if (allowGameplaySideEffects)
+                    NoteFreshTickEnd(state.frame, state.origin);
+                return state;
+            }
 
             PickupBuffs.Tick(state, deltaTime);
             TickParryTimers(ref state, deltaTime);
@@ -393,10 +404,12 @@ namespace Fragsurf.Movement {
             if (slamDiving && !IsSlamDiving(state))
                 ResolveSlamImpact(state, allowGameplaySideEffects);
 
-            ProcessHitboxes(ref state, allowGameplaySideEffects);
+            ProcessHitboxes(ref state, allowGameplaySideEffects, deltaTime);
             SyncMeleeRuntimeState(state);
             CountDownHitstun(state, hitstunAtStart);
             StoreSimulationDiagnostics(input.frame, state);
+            if (allowGameplaySideEffects)
+                NoteFreshTickEnd(state.frame, state.origin);
 
             // characterRenderer.ApplyState moved to Update() to avoid redundant calls during rollback resimulations
 

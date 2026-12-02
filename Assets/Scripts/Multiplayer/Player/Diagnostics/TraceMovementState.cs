@@ -118,6 +118,10 @@ namespace Fragsurf.Movement {
         public int hitstunTicks;
         public int hitstunBufferedPresses;
         public int hitstunHeldLock;
+        public int hitlagTicks;
+        public TraceVector pendingLaunch;
+        public int punchStopTicks;
+        public int punchStopHitlag;
         public bool dashStartedThisFrame;
         public bool doubleJumpedThisFrame;
         public bool meleeHitThisFrame;
@@ -231,6 +235,10 @@ namespace Fragsurf.Movement {
             hitstunTicks = s.hitstunTicks,
             hitstunBufferedPresses = s.hitstunBufferedPresses,
             hitstunHeldLock = s.hitstunHeldLock,
+            hitlagTicks = s.hitlagTicks,
+            pendingLaunch = TraceVector.Copy(s.pendingLaunch),
+            punchStopTicks = s.punchStopTicks,
+            punchStopHitlag = s.punchStopHitlag,
             dashStartedThisFrame = s.dashStartedThisFrame,
             doubleJumpedThisFrame = s.doubleJumpedThisFrame,
             meleeHitThisFrame = s.meleeHitThisFrame,

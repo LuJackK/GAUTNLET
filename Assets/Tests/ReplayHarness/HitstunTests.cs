@@ -469,6 +469,8 @@ namespace Fragsurf.ReplayHarness {
             character.enemyLayerMask = 1;
             character.punchableLayers = 0;
             character.movementConfig.combat.mode = CombatMode.Knockback;
+            // Hitstun on its own: launches fly at once (hitlag has its own tests, HitlagTests).
+            character.movementConfig.combat.hitlagEnabled = false;
             root.SetActive(true);
             character.enabled = false;
             character.moveData.viewAngles = new Vector3(0f, yaw, 0f);

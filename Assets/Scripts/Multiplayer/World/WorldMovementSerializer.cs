@@ -7,7 +7,7 @@ namespace GAUNTLET.Rollback {
     // Explicit wire contract. The manifest test rejects newly added MoveData
     // fields until they are included here or deliberately classified as bindings.
     public static class WorldMovementSerializer {
-        public const ushort Version = 8;
+        public const ushort Version = 9;
         public static readonly string[] Fields = {
             "frame",
             "lastInput",
@@ -112,6 +112,10 @@ namespace GAUNTLET.Rollback {
             "hitstunTicks",
             "hitstunBufferedPresses",
             "hitstunHeldLock",
+            "hitlagTicks",
+            "pendingLaunch",
+            "punchStopTicks",
+            "punchStopHitlag",
             "dashStartedThisFrame",
             "doubleJumpedThisFrame",
             "meleeHitThisFrame",
@@ -230,6 +234,10 @@ namespace GAUNTLET.Rollback {
             writer.Write(value.hitstunTicks);
             writer.Write(value.hitstunBufferedPresses);
             writer.Write(value.hitstunHeldLock);
+            writer.Write(value.hitlagTicks);
+            writer.Write(value.pendingLaunch);
+            writer.Write(value.punchStopTicks);
+            writer.Write(value.punchStopHitlag);
             writer.Write(value.dashStartedThisFrame);
             writer.Write(value.doubleJumpedThisFrame);
             writer.Write(value.meleeHitThisFrame);
@@ -349,6 +357,10 @@ namespace GAUNTLET.Rollback {
                 hitstunTicks = reader.Read<int>(),
                 hitstunBufferedPresses = reader.Read<int>(),
                 hitstunHeldLock = reader.Read<int>(),
+                hitlagTicks = reader.Read<int>(),
+                pendingLaunch = reader.Read<Vector3>(),
+                punchStopTicks = reader.Read<int>(),
+                punchStopHitlag = reader.Read<int>(),
                 dashStartedThisFrame = reader.Read<bool>(),
                 doubleJumpedThisFrame = reader.Read<bool>(),
                 meleeHitThisFrame = reader.Read<bool>(),

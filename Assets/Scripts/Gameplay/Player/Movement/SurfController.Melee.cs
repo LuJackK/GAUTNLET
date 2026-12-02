@@ -19,6 +19,10 @@ namespace Fragsurf.Movement {
             Vector3 planar = Planar(s.velocity);
             if (s.meleeState == MoveData.MeleeState.Lunging) {
                 planar = TurnToward(planar, s.viewAngles.y, config.heavyMeleeTurnRate * dt);
+                // A landed punch, once its brake is due (SurfCharacter.ProcessHitboxes): slows at
+                // punchHitBrake down to punchHitEndSpeed, a ramp rather than a dead stop.
+                if (s.hasHitTarget && s.punchStopTicks == 0)
+                    planar = BrakeTo(planar, config.punchHitEndSpeed, config.punchHitBrake * dt);
             } else {
                 bool charging = s.meleeState == MoveData.MeleeState.Charging;
                 float drag = !charging ? (s.grounded ? config.heavyMeleeRecoveryDrag : 0f)
@@ -47,6 +51,15 @@ namespace Fragsurf.Movement {
             if (wish.sqrMagnitude < 0.0001f) return velocity;
             float cap = Mathf.Max(velocity.magnitude, Mathf.Max(0f, moveSpeed) * wish.magnitude);
             return Vector3.ClampMagnitude(velocity + wish * amount, cap);
+        }
+
+        // Slows a planar velocity by at most amount (m/s), never below floor. No amount: to the floor at once.
+        private static Vector3 BrakeTo(Vector3 velocity, float floor, float amount) {
+            float speed = velocity.magnitude;
+            floor = Mathf.Max(0f, floor);
+            if (speed <= floor || speed < 0.0001f) return velocity;
+            float next = amount > 0f ? Mathf.Max(floor, speed - amount) : floor;
+            return velocity * (next / speed);
         }
 
         // Rotates a planar velocity toward a heading (degrees, 0 = +Z) by at most maxDegrees.

@@ -126,6 +126,11 @@ namespace Fragsurf.Movement {
         public int HitstunTicks;
         public int HitstunBufferedPresses;
         public int HitstunHeldLock;
+        // Hitlag (Knockback mode).
+        public int HitlagTicks;
+        public UnityEngine.Vector3 PendingLaunch;
+        public int PunchStopTicks;
+        public int PunchStopHitlag;
         private uint _tick;
 
         public NetworkedCharacterReconcileData(int frame) {

@@ -43,6 +43,13 @@ namespace Fragsurf.Combat {
             return Mathf.Clamp(seconds, 0f, Mathf.Max(0f, maxSeconds));
         }
 
+        // Hitlag for a launch of this speed (m/s): baseSeconds plus secondsPerSpeed for every m/s,
+        // never more than maxSeconds.
+        public static float HitlagSeconds(float launchSpeed, float baseSeconds, float secondsPerSpeed, float maxSeconds) {
+            float seconds = Mathf.Max(0f, baseSeconds) + Mathf.Max(0f, launchSpeed) * Mathf.Max(0f, secondsPerSpeed);
+            return Mathf.Clamp(seconds, 0f, Mathf.Max(0f, maxSeconds));
+        }
+
         // Seconds as whole ticks of tickDelta, rounded to the nearest. The simulation counts
         // hitstun in ticks, so every peer ends it on the same tick.
         public static int SecondsToTicks(float seconds, float tickDelta) {

@@ -62,6 +62,8 @@ namespace GAUNTLET.Gameplay.Objectives
         public void DropNow()
         {
             _nextDropAt = Time.time + Random.Range(Mathf.Min(intervalRange.x, intervalRange.y), Mathf.Max(intervalRange.x, intervalRange.y));
+            if (cratePrefab == null && TryGetServer(out ServerManager lookup))
+                cratePrefab = FindSpawnableCratePrefab(lookup);
             if (!TryGetServer(out ServerManager server) || cratePrefab == null)
             {
                 if (cratePrefab == null)
@@ -157,6 +159,67 @@ namespace GAUNTLET.Gameplay.Objectives
                     return false;
             }
             return true;
+        }
+
+        // The first spawnable prefab with a DropCrate (for zones added at runtime, which have no
+        // prefab reference).
+        private static GameObject FindSpawnableCratePrefab(ServerManager server)
+        {
+            var prefabs = server.NetworkManager.SpawnablePrefabs;
+            if (prefabs == null)
+                return null;
+            for (int i = 0; i < prefabs.GetObjectCount(); i++)
+            {
+                NetworkObject prefab = prefabs.GetObject(true, i);
+                if (prefab != null && prefab.GetComponent<DropCrate>() != null)
+                    return prefab.gameObject;
+            }
+            return null;
+        }
+
+        // PROTOTYPE. Every playable map (Assets/Scenes/Maps/, except the hub and the tutorial) and
+        // the blockout gym get a zone fitted to their level when they have none of their own, as
+        // GAUNTLET > Objectives > Add Drop Crate Zone To Open Scene would make. A zone placed in the
+        // scene replaces it. It only drops crates where the server runs.
+        private static bool WantsAutoZone(Scene scene)
+        {
+            string path = scene.path.Replace('\\', '/');
+            if (path.EndsWith("/BlockoutGym.unity", System.StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (path.IndexOf("/Scenes/Maps/", System.StringComparison.OrdinalIgnoreCase) < 0)
+                return false;
+            return scene.name != "LobbyHub" && scene.name != "Tutorial";
+        }
+
+        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            if (!WantsAutoZone(scene))
+                return;
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                if (root.GetComponentInChildren<DropCrateDirector>(true) != null)
+                    return;
+            }
+
+            var colliders = new List<Collider>();
+            foreach (GameObject root in scene.GetRootGameObjects())
+                colliders.AddRange(root.GetComponentsInChildren<Collider>());
+            if (!BlastZone.TryGetLevelBounds(colliders, out Bounds level))
+                return;
+
+            var zone = new GameObject("DropCrateZone (auto)");
+            SceneManager.MoveGameObjectToScene(zone, scene);
+            zone.transform.position = new Vector3(level.center.x, level.center.y + 5f, level.center.z);
+            DropCrateDirector director = zone.AddComponent<DropCrateDirector>();
+            director.areaSize = new Vector3(level.size.x * 0.8f, level.size.y + 10f, level.size.z * 0.8f);
+            Debug.Log($"[DropCrateDirector] No drop crate zone in '{scene.name}'; added one over the level ({director.areaSize}).");
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void RegisterAutoZone()
+        {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
         private void OnDrawGizmos()

@@ -13,6 +13,36 @@ namespace Fragsurf.Movement {
     public partial class SurfCharacter {
 
         private Quaternion _smoothedSlideRotation = Quaternion.identity;
+
+        [Header("Presentation: corrections and hitlag")]
+        [Tooltip("Owner on a client: a correction from the host moves the model and camera there over about this many seconds instead of at once. 0: at once.")]
+        public float correctionSmoothingTime = 0.1f;
+        [Tooltip("A correction larger than this (metres) is a teleport (respawn) and is shown at once.")]
+        public float correctionSnapDistance = 6f;
+        [Tooltip("How far (metres) the model shakes while held by hitlag.")]
+        public float hitlagShakeAmplitude = 0.08f;
+        [Tooltip("Shakes per second while held by hitlag.")]
+        public float hitlagShakeFrequency = 30f;
+        [Tooltip("A joiner's punch that visibly lands holds the player it touched where they are drawn for up to this long (seconds), until the host's hitlag for them arrives. 0: off.")]
+        public float hitConfirmHoldSeconds = 0.3f;
+
+        // Presentation only: where the model and camera are drawn relative to the simulated root.
+        // The end-of-tick origin of each fresh (not replayed) tick, by frame, to see how far a
+        // reconcile and its replay moved the player. Never read by the simulation.
+        private const int PresentedOriginSlots = 16;
+        private readonly int[] _presentedFrames = new int[PresentedOriginSlots];
+        private readonly Vector3[] _presentedOrigins = new Vector3[PresentedOriginSlots];
+        private Vector3 _correctionOffset;
+        private Vector3 _pendingCorrection;
+        // Hit confirm: this player is drawn held at _hitConfirmPoint while _hitConfirmHoldLeft runs.
+        private Vector3 _hitConfirmPoint;
+        private float _hitConfirmHoldLeft;
+        private float _hitConfirmReadyTime;
+        // The lunge drawn now already confirmed a hit, so it confirms once.
+        private bool _hitConfirmedThisLunge;
+
+        /// <summary>Presentation: how far the drawn player is from the simulated one while a correction is smoothed out. The camera adds it.</summary>
+        public Vector3 CorrectionOffset => _correctionOffset;
         
         // Decoupled Visual Dash state
         private bool _wasVisualDashing = false;
@@ -150,7 +180,8 @@ namespace Fragsurf.Movement {
                 }
             }
 
-            
+
+            ApplyPresentationOffsets();
             _colliderObject.transform.rotation = Quaternion.identity;
         }
 
@@ -191,6 +222,129 @@ namespace Fragsurf.Movement {
                     _moveData.viewTransformDefaultLocalPos * crouchingHeight,
                     crouchLerp);
             }
+        }
+
+        // Presentation only, on a joiner: the host decides every punch, so a joiner sees the player
+        // they punched keep moving until the host's states for them catch up. When this player's
+        // lunge visibly touches another player as drawn here, that player is held where they are
+        // drawn (BeginHitConfirmHold) and the hit sound plays. Queries the drawn hurtboxes; never
+        // touches MoveData.
+        private void ConfirmLocalPunchHit() {
+            if (!SmoothsCorrections() || meleeHitbox == null || hitConfirmHoldSeconds <= 0f)
+                return;
+            MoveData s = _moveData;
+            if (s.moveType != MoveType.HeavyMelee || s.meleeKind != MoveData.MeleeKind.Heavy ||
+                s.meleeState != MoveData.MeleeState.Lunging) {
+                _hitConfirmedThisLunge = false;
+                return;
+            }
+            if (_hitConfirmedThisLunge || s.hasHitTarget)
+                return;
+
+            Collider[] overlaps = meleeHitbox.Overlaps(s.origin, s, enemyLayerMask);
+            for (int i = 0; i < overlaps.Length; i++) {
+                Hurtbox hurtbox = Hitbox.ResolveHurtbox(overlaps[i]);
+                if (hurtbox == null || hurtbox == playerHurtboxComponent)
+                    continue;
+                SurfCharacter other = hurtbox.GetComponentInParent<SurfCharacter>();
+                if (other == null || other == this || !other.BeginHitConfirmHold())
+                    continue;
+                _hitConfirmedThisLunge = true;
+                if (characterRenderer != null)
+                    characterRenderer.OnLocalHitConfirmed();
+                return;
+            }
+        }
+
+        // Another player on this client: hold where drawn until the host's hitlag arrives. Only
+        // for players drawn from host states (proxies), which is where the wait shows.
+        internal bool BeginHitConfirmHold() {
+            if (_networkedCharacter == null || !_networkedCharacter.IsPureClientProxy)
+                return false;
+            if (_hitConfirmHoldLeft > 0f || Time.time < _hitConfirmReadyTime)
+                return false;
+            _hitConfirmPoint = transform.position + _correctionOffset;
+            _hitConfirmHoldLeft = hitConfirmHoldSeconds;
+            _hitConfirmReadyTime = Time.time + hitConfirmHoldSeconds + 0.2f;
+            return true;
+        }
+
+        // Only the owner on a client is corrected by reconciles; the host is never corrected, and
+        // other players are drawn from interpolated host states.
+        private bool SmoothsCorrections() {
+            return _networkedCharacter != null && _networkedCharacter.IsOwner && !_networkedCharacter.IsServerInitialized;
+        }
+
+        // Called by SimulationTick on fresh ticks only (never in replay), at the start of the tick:
+        // the tick starts where the previous tick ended. If that is not where the previous fresh tick
+        // ended, a reconcile and its replay moved the player in between, by the difference.
+        private void NoteFreshTickStart(int frame, Vector3 startOrigin) {
+            int slot = PresentedSlot(frame - 1);
+            if (_presentedFrames[slot] != frame) // stored as frame + 1; 0 is empty
+                return;
+            Vector3 moved = startOrigin - _presentedOrigins[slot];
+            if (moved.sqrMagnitude > 0.000001f)
+                _pendingCorrection += moved;
+        }
+
+        // Called by SimulationTick on fresh ticks only, at the end of the tick.
+        private void NoteFreshTickEnd(int frame, Vector3 endOrigin) {
+            int slot = PresentedSlot(frame);
+            _presentedFrames[slot] = frame + 1;
+            _presentedOrigins[slot] = endOrigin;
+        }
+
+        private static int PresentedSlot(int frame) {
+            int slot = frame % PresentedOriginSlots;
+            return slot < 0 ? slot + PresentedOriginSlots : slot;
+        }
+
+        // The root stays exactly where the simulation puts it (hurtboxes and sweeps follow it); only
+        // the model (renderMesh) and the camera (CorrectionOffset) are drawn offset. A correction is
+        // taken up by the offset, which then fades out. A hit-confirm hold pins the model at the
+        // contact point and then fades out the same way. Hitlag adds a shake to the model.
+        private void ApplyPresentationOffsets() {
+            float dt = Time.deltaTime;
+            Vector3 correction = _pendingCorrection;
+            _pendingCorrection = Vector3.zero;
+            if (SmoothsCorrections() && correctionSmoothingTime > 0f) {
+                _correctionOffset -= correction;
+                if (correction.magnitude > correctionSnapDistance)
+                    _correctionOffset = Vector3.zero;
+            }
+
+            ConfirmLocalPunchHit();
+
+            bool holding = false;
+            if (_hitConfirmHoldLeft > 0f) {
+                _hitConfirmHoldLeft -= dt;
+                _correctionOffset = _hitConfirmPoint - transform.position;
+                // The host's own hitlag (or launch) for this player has arrived: let go from here.
+                bool confirmed = _moveData.hitlagTicks > 0 || _moveData.hitstunTicks > 0;
+                if (confirmed || _hitConfirmHoldLeft <= 0f || _correctionOffset.magnitude > correctionSnapDistance)
+                    _hitConfirmHoldLeft = 0f;
+                else
+                    holding = true;
+            }
+
+            if (!holding) {
+                if (correctionSmoothingTime <= 0f || _correctionOffset.magnitude > correctionSnapDistance)
+                    _correctionOffset = Vector3.zero;
+                else
+                    _correctionOffset *= Mathf.Exp(-dt / correctionSmoothingTime);
+                if (_correctionOffset.sqrMagnitude < 0.000001f)
+                    _correctionOffset = Vector3.zero;
+            }
+
+            if (renderMesh == null || renderMesh.parent == null)
+                return;
+            Vector3 offset = _correctionOffset;
+            if (_moveData.hitlagTicks > 0 && hitlagShakeAmplitude > 0f) {
+                float phase = Time.time * hitlagShakeFrequency * Mathf.PI * 2f;
+                offset += new Vector3(Mathf.Sin(phase), 0f, Mathf.Cos(phase * 1.3f)) * hitlagShakeAmplitude;
+            }
+            if (offset != Vector3.zero)
+                renderMesh.localPosition += renderMesh.parent.InverseTransformVector(offset);
         }
 
     }

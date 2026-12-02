@@ -67,23 +67,28 @@ namespace Fragsurf.Movement {
         /// <summary>
         /// Host only: applies a Knockback-mode launch to this player. NetworkedCharacter.LaunchServer
         /// is the only caller in play. Ends what the player was doing (CancelForHitstun), replaces
-        /// their velocity with <paramref name="launch"/>, and starts hitstun from the launch's
-        /// speed. Returns the hitstun given, in ticks of <paramref name="tickDelta"/>.
+        /// their velocity with <paramref name="launch"/> (after a hitlag hold, SurfCharacter.Hitlag.cs),
+        /// and starts hitstun from the launch's speed. Returns the hitstun given, in ticks of
+        /// <paramref name="tickDelta"/>; <paramref name="hitlagTicks"/> is the hold given.
         /// </summary>
-        public int ReceiveLaunch(Vector3 launch, float tickDelta) {
+        public int ReceiveLaunch(Vector3 launch, float tickDelta) => ReceiveLaunch(launch, tickDelta, out _);
+
+        public int ReceiveLaunch(Vector3 launch, float tickDelta, out int hitlagTicks) {
+            hitlagTicks = 0;
             EnsureRuntimeInitialized();
             if (_moveData == null || movementConfig == null)
                 return 0;
 
             CombatConfig combat = movementConfig.combat;
+            hitlagTicks = HitlagTicksFor(launch.magnitude, combat, tickDelta);
             if (!combat.HitstunActive) {
-                ApplyKnockback(launch, replaceVelocity: true);
+                LandLaunch(launch, hitlagTicks);
                 return 0;
             }
 
-            ResolveTradeHit();
+            ResolveTradeHit(tickDelta);
             CancelForHitstun(_moveData);
-            ApplyKnockback(launch, replaceVelocity: true);
+            LandLaunch(launch, hitlagTicks);
 
             float seconds = KnockbackMath.HitstunSeconds(launch.magnitude, combat.hitstunStartSpeed,
                                                          combat.hitstunSecondsPerSpeed, combat.hitstunMaxSeconds);
@@ -130,11 +135,11 @@ namespace Fragsurf.Movement {
         // Host: a launch is landing on this player while their own punch is lunging and has not hit
         // yet. That punch gets its hit query now, before the launch cancels it, so two players who
         // punch each other on the same host tick both land, whichever the host simulates first.
-        private void ResolveTradeHit() {
+        private void ResolveTradeHit(float tickDelta) {
             if (!IsMeleeHitQueryActive(_moveData))
                 return;
             MoveData state = _moveData;
-            ProcessHitboxes(ref state, allowGameplaySideEffects: true);
+            ProcessHitboxes(ref state, allowGameplaySideEffects: true, tickDelta);
         }
     }
 }

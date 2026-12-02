@@ -57,6 +57,12 @@ namespace Fragsurf.Movement {
         public float heavyMeleeBaseSpeed = 20f;
         public float heavyMeleeSpeedMultiplier = 1.5f; // With "Item" equivalent
         public float heavyMeleeLungeDuration = 0.4f;
+        [Tooltip("A punch that lands keeps lunging at full speed this long (seconds) before it starts to brake. A joiner who hears of the hit within it is not pulled back. 0: brakes from the tick after the hit.")]
+        public float punchHitStopDelaySeconds = 0.1f;
+        [Tooltip("How hard a landed punch brakes its puncher, m/s per second. Lower ramps down more gently, so a joiner's late correction is smaller, but carries further past the target. 0: a dead stop.")]
+        public float punchHitBrake = 80f;
+        [Tooltip("Horizontal speed (m/s) a landed punch brakes down to; the lunge then ends.")]
+        public float punchHitEndSpeed = 0f;
         public float heavyMeleeRecoveryDuration = 0.5f;
         [Tooltip("Ground drag during melee recovery.")]
         public float heavyMeleeRecoveryDrag = 3f;
@@ -185,9 +191,23 @@ namespace Fragsurf.Movement {
         [Tooltip("A jump, dash, rocket or melee press this close to the end of hitstun (seconds) is acted on the first tick after it.")]
         public float recoveryBufferSeconds = 0.1f;
 
+        [Header("Hitlag (Knockback mode)")]
+        [Tooltip("A hit freezes the player hit (and the puncher) for a moment before the launch flies. Also hides the time the hit takes to reach a joiner. Off: launches fly at once.")]
+        public bool hitlagEnabled = true;
+        [Tooltip("Hitlag every hit has, seconds.")]
+        public float hitlagBaseSeconds = 0.1f;
+        [Tooltip("Seconds of hitlag added per m/s of launch speed.")]
+        public float hitlagSecondsPerSpeed = 0.003f;
+        [Tooltip("Longest hitlag, seconds.")]
+        public float hitlagMaxSeconds = 0.25f;
+        [Tooltip("The puncher is frozen for this share of the hitlag the player they hit gets. 0: the puncher never freezes. Punches only, not rockets or slams.")]
+        public float attackerHitlagShare = 1f;
+
         public bool IsKnockback => mode == CombatMode.Knockback;
         // Hitstun applies only to Knockback-mode launches. Health mode never has any.
         public bool HitstunActive => IsKnockback && hitstunEnabled;
+
+        public bool HitlagActive => IsKnockback && hitlagEnabled;
     }
 
     [System.Serializable]

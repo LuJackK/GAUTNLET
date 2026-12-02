@@ -12,7 +12,7 @@ namespace Fragsurf.Movement {
     // the host resolves, and the hitbox state that follows MoveData.
     public partial class SurfCharacter {
 
-        private void ProcessHitboxes(ref MoveData state, bool allowGameplaySideEffects) {
+        private void ProcessHitboxes(ref MoveData state, bool allowGameplaySideEffects, float deltaTime) {
             // Remote targets have no historical collider state in this replay path.
             // Only a fresh authoritative tick may resolve a hit; clients receive its
             // movement outcome through the existing reconciled hit fields.
@@ -46,8 +46,9 @@ namespace Fragsurf.Movement {
             state.meleeHitResolveTick = state.frame;
             state.meleeHitTargetObjectId = ResolveHitTargetObjectId(hit);
             state.meleeHitThisFrame = true;
-            state.velocity.x = 0f;
-            state.velocity.z = 0f;
+            // The hit brake starts later, so a joiner's prediction and the host agree until they hear
+            // of the hit, and then ramps down rather than stopping dead (SurfController.MoveHeavyMelee).
+            state.punchStopTicks = KnockbackMath.SecondsToTicks(movementConfig.punchHitStopDelaySeconds, deltaTime);
             bool applyGameplaySideEffects = allowGameplaySideEffects && ShouldApplyAuthoritativeMeleeSideEffects();
             _currentMeleeQueryDiagnostics = $"melee query: active, result=hit, target={hit.name}, sideEffects={(applyGameplaySideEffects ? "applied" : "deferred")}";
             if (_combatDebugLogging) {
@@ -231,8 +232,16 @@ namespace Fragsurf.Movement {
                 else if (state.meleeState == MoveData.MeleeState.Lunging) {
                     float lungeDuration = state.meleeLungeDuration > 0f
                         ? state.meleeLungeDuration : movementConfig.heavyMeleeLungeDuration;
-                    if (state.meleeTimer >= lungeDuration || state.hasHitTarget) {
+                    // A landed punch counts down to its brake, brakes (SurfController.MoveHeavyMelee),
+                    // and ends the lunge once braked down to punchHitEndSpeed.
+                    if (state.hasHitTarget && state.punchStopTicks > 0)
+                        state.punchStopTicks--;
+                    bool braked = state.hasHitTarget && state.punchStopTicks == 0 &&
+                                  new Vector2(state.velocity.x, state.velocity.z).magnitude <= Mathf.Max(0f, movementConfig.punchHitEndSpeed) + 0.01f;
+                    if (state.meleeTimer >= lungeDuration || braked) {
                         Debug.Log($"[SurfCharacter] Lunge Ending. Timer: {state.meleeTimer}, Hit: {state.hasHitTarget}");
+                        if (state.hasHitTarget)
+                            StartPunchHitlag(state);
                         if (!isSlam) SpendParryBreakForPunch(ref state);
                         EnterMeleeRecovery(ref state);
                     }
@@ -301,6 +310,16 @@ namespace Fragsurf.Movement {
             state.moveType = MoveType.HeavyMelee;
             state.meleeState = MoveData.MeleeState.Recovery;
             state.meleeTimer = 0f;
+            state.punchStopTicks = 0;
+            state.punchStopHitlag = 0;
+        }
+
+        // A landed punch's lunge has ended: the hitlag it earned (ApplyAttackerHitlag) starts now,
+        // when the puncher has already braked, so the hold barely changes how they move.
+        private static void StartPunchHitlag(MoveData state) {
+            if (state.punchStopHitlag > state.hitlagTicks)
+                state.hitlagTicks = state.punchStopHitlag;
+            state.punchStopHitlag = 0;
         }
 
         private void CancelMelee(ref MoveData state, bool applyCooldown) {
@@ -309,6 +328,8 @@ namespace Fragsurf.Movement {
             state.meleeKind = MoveData.MeleeKind.Heavy;
             state.meleeTimer = 0f;
             state.meleeHoldTimer = 0f;
+            state.punchStopTicks = 0;
+            state.punchStopHitlag = 0;
 
             if (applyCooldown) {
                 state.meleeCooldownTimer = movementConfig.heavyMeleeCooldown;

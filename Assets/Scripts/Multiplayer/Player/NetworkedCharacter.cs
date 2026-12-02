@@ -643,7 +643,19 @@ namespace Fragsurf.Movement {
             }
 
             Vector3 launch = LaunchServer(percent, definition.launchBase, definition.launchScaling, direction, scale,
-                                          definition.id ?? reason);
+                                          definition.id ?? reason, out int hitlagTicks);
+
+            // Hitlag: a punch holds the puncher too; a parried punch holds the player who parried.
+            // Rockets and slams do not hold whoever fired them.
+            NetworkedCharacter holder = reflectedBy;
+            if (holder == null) {
+                NetworkedCharacter attacker = ResolveHitboxOwner(hitbox);
+                if (attacker != null && attacker != this && attacker._character != null &&
+                    hitbox == attacker._character.meleeHitbox)
+                    holder = attacker;
+            }
+            if (hitlagTicks > 0 && holder != null && holder != this && holder._character != null)
+                holder._character.ApplyAttackerHitlag(hitlagTicks);
 
             if (_combatDebugLogging) {
                 string attackerId = definition.id ?? "<null>";
@@ -657,14 +669,19 @@ namespace Fragsurf.Movement {
         // the gym's launch readout.
         [Server]
         private Vector3 LaunchServer(float percent, float launchBase, float launchScaling, Vector3 direction, float scale, string source) {
+            return LaunchServer(percent, launchBase, launchScaling, direction, scale, source, out _);
+        }
+
+        [Server]
+        private Vector3 LaunchServer(float percent, float launchBase, float launchScaling, Vector3 direction, float scale, string source, out int hitlagTicks) {
             CombatConfig combat = _character.movementConfig.combat;
             Vector3 launch = KnockbackMath.Launch(percent, launchBase, launchScaling, direction, combat.weight) * scale;
             float tickDelta = TimeManager != null ? (float)TimeManager.TickDelta : Time.fixedDeltaTime;
-            int hitstunTicks = _character.ReceiveLaunch(launch, tickDelta);
+            int hitstunTicks = _character.ReceiveLaunch(launch, tickDelta, out hitlagTicks);
             if (Owner != null && Owner.IsValid)
                 LaunchedTargetRpc(Owner, launch, percent, hitstunTicks * tickDelta, source ?? string.Empty);
             if (_combatDebugLogging)
-                Debug.Log($"[NetworkedCharacter] Server launch. objectId={ObjectId}, source={source}, speed={launch.magnitude:F1} m/s, hitstun={hitstunTicks} ticks ({hitstunTicks * tickDelta:F2} s)", this);
+                Debug.Log($"[NetworkedCharacter] Server launch. objectId={ObjectId}, source={source}, speed={launch.magnitude:F1} m/s, hitlag={hitlagTicks} ticks, hitstun={hitstunTicks} ticks ({hitstunTicks * tickDelta:F2} s)", this);
             return launch;
         }
 

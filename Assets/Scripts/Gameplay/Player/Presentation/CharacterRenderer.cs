@@ -36,6 +36,12 @@ namespace Fragsurf.Movement {
         }
 
         // Called from SurfCharacter.Update(); reads state, never writes it.
+        /// <summary>The local player's punch visibly touched another player (SurfCharacter hit confirm). Presentation only.</summary>
+        public void OnLocalHitConfirmed() {
+            if (soundController != null)
+                soundController.PlayMeleeHitConfirm();
+        }
+
         public void ApplyState(MoveData state, MoveData prevState, bool isNewTick = true) {
             
             if (animator != null) {

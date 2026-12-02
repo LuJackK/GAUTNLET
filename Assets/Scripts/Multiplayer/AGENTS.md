@@ -38,7 +38,7 @@ The model today is server authority with owner prediction. The server is either 
 - Change the play scene only through `Lobby` (`ServerStartMatch`, `ServerChangeMap`, `ServerReturnToLobby`), so characters are despawned and respawned around it. During a match only `RoundController` changes the map.
 - Session changes (rules, start, return, kick) go through `Lobby.ServerHandleRequest` so the owner check applies; do not call `ServerApplySettings` from UI.
 - Team checks (a team-mate's hit does nothing; there is no friendly fire rule) are server-side, in `NetworkedCharacter.PlayerHurtboxComponent_OnTakeHit`. They skip damage and parry outcomes; in Health mode blast knockback from a team-mate still applies. In Knockback mode the launch is part of the hit, so a team-mate's hit does nothing at all.
-- The damage percentage is not in `MoveData` and must not be: only the host reads it, at hit time. A launch is never predicted; the hit player gets it from the next reconcile. Hitstun is the opposite: it is in `MoveData` (`hitstunTicks`, `hitstunBufferedPresses`, `hitstunHeldLock`) and the reconcile payload, because the simulation reads it every tick. Only the host sets it, in `LaunchServer`, in the same state change as the launch.
+- The damage percentage is not in `MoveData` and must not be: only the host reads it, at hit time. A launch is never predicted; the hit player gets it from the next reconcile. Hitstun is the opposite: it is in `MoveData` (`hitstunTicks`, `hitstunBufferedPresses`, `hitstunHeldLock`) and the reconcile payload, because the simulation reads it every tick. Only the host sets it, in `LaunchServer`, in the same state change as the launch. Hitlag is the same (`hitlagTicks`, `pendingLaunch`): the launch waits in `MoveData` and the simulation releases it, so a joiner whose reconcile arrives during the hold sees the whole launch.
 - FishNet owns input history and replay. Do not add a second replay loop.
 - Replay passes run with gameplay side effects off.
 - The reconcile payload must carry every `MoveData` field the simulation reads. A missing field keeps its mispredicted value after a correction. No test catches this; a capture shows it as a class C episode.
@@ -52,7 +52,7 @@ The model today is server authority with owner prediction. The server is either 
 
 From the November 2026 paired captures (see Determinism in `MOVEMENT.md`):
 
-- A correction reaches the joinee about 11 ticks after the divergence.
+- A correction reaches the joinee about 11 ticks after the divergence (measured at the old 30 Hz tick; the tick is 60 Hz since December 2026, set on the `TimeManager` of the NetworkManager prefab).
 - When the joinee's frame stalls, the host substitutes inputs and can run the joinee's ticks twice.
 - Melee hits and pickups are host-only, so each one costs the joinee a correction. The same holds for what the experimental blasts (rocket, slam) do to other players: damage and knockback are applied on the host and reach the victim as a correction.
 

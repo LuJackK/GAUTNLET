@@ -156,6 +156,9 @@
 .g-banner { flex-direction: row; align-items: center; padding: 6px 16px; margin-bottom: 6px; background-color: rgba(5, 7, 11, 0.62); border-left-width: 3px; border-color: var(--accent); }
 .g-banner > Label { font-size: 15px; -unity-font-style: bold; letter-spacing: 2px; margin: 0; padding: 0; }
 .g-banner > .au-key { margin: 0 8px 0 0; }
+.g-hud-stocks { position: absolute; left: 24px; top: 20px; flex-direction: row; align-items: center; padding: 6px 10px; background-color: rgba(5, 7, 11, 0.45); }
+.g-hud-stock { width: 22px; height: 20px; margin: 0 2px; }
+
 
 /* Per-row reset buttons appear only on the row under the pointer or focus: no column of icons. */
 .au-setrow > .au-iconbtn { opacity: 0; transition-property: opacity; transition-duration: 80ms; }
