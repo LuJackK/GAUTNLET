@@ -6310,7 +6310,8 @@ MonoBehaviour:
     rotationOffset: {x: 0, y: 0, z: 0}
     damage: 0
     hitForce: 0
-    coneAngle: 0.8
+    coneAngle: 0.7681
+    originWidth: 0.05
     percent: 12
     launchBase: 7
     launchScaling: 0.18

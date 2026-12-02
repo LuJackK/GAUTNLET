@@ -143,6 +143,8 @@ namespace Fragsurf.Movement {
         public float hitForce;
         [Tooltip("Used for Cone shape. 1 = narrow, 0 = 90 deg, -1 = 180 deg")]
         public float coneAngle;
+        [Tooltip("Used for Cone shape. Width in metres of the line the cone starts from, across the attacker's facing. 0 = a point.")]
+        public float originWidth;
 
         [Header("Knockback mode")]
         [Tooltip("Percentage this hit adds to the target.")]

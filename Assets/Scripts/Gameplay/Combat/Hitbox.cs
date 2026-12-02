@@ -116,7 +116,7 @@ namespace Fragsurf.Combat {
             else if (definition.shape == ShapeType.Sphere)
                 shapeSummary = $"sphere radius={definition.radius}";
             else if (definition.shape == ShapeType.Cone)
-                shapeSummary = $"cone radius={definition.radius}, coneAngleDot={definition.coneAngle}";
+                shapeSummary = $"cone radius={definition.radius}, coneAngleDot={definition.coneAngle}, originWidth={definition.originWidth}";
             else
                 shapeSummary = $"shape={definition.shape}";
 
@@ -163,14 +163,19 @@ namespace Fragsurf.Combat {
             } else if (definition.shape == ShapeType.Sphere) {
                 hits = Physics.OverlapSphere(center, definition.radius, targetLayer, QueryTriggerInteraction.Collide);
             } else if (definition.shape == ShapeType.Cone) {
-                hits = Physics.OverlapSphere(center, definition.radius, targetLayer, QueryTriggerInteraction.Collide);
+                float halfOriginWidth = Mathf.Max(0f, definition.originWidth) * 0.5f;
+                hits = Physics.OverlapSphere(center, definition.radius + halfOriginWidth, targetLayer, QueryTriggerInteraction.Collide);
                 
-                // Filter by angle relative to our rotated forward
+                // Filter by angle relative to our rotated forward. The cone starts from a line
+                // originWidth wide across the facing: each target is measured from the nearest point on it.
                 Vector3 rotatedForward = rotation * Vector3.forward;
+                Vector3 rotatedRight = rotation * Vector3.right;
                 List<Collider> filteredHits = new List<Collider>();
                 foreach (var hit in hits) {
                     Vector3 closestPoint = ClosestPoint(hit, center);
-                    Vector3 dirToTarget = (closestPoint - center).normalized;
+                    float lateral = Mathf.Clamp(Vector3.Dot(closestPoint - center, rotatedRight), -halfOriginWidth, halfOriginWidth);
+                    Vector3 apex = center + rotatedRight * lateral;
+                    Vector3 dirToTarget = (closestPoint - apex).normalized;
                     float dot = Vector3.Dot(rotatedForward, dirToTarget);
                     
                     if (dot >= definition.coneAngle) {
