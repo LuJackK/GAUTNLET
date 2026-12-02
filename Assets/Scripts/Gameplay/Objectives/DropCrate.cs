@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using FishNet.Managing.Timing;
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using Fragsurf.Combat;
@@ -22,8 +23,19 @@ namespace GAUNTLET.Gameplay.Objectives
     // Everything is decided on the host (landing hit, punches, guard, reward), like melee hits and
     // pickups; nothing here is simulation state. The root sits on the landing spot for the whole
     // life of the crate; the model (visual) is a child that hangs at dropHeight during the
-    // telegraph and falls to the root. Clients animate the fall from the phase change, so on a slow
-    // connection they see it land slightly after the host decided the hit.
+    // telegraph and falls to the root.
+    //
+    // Timing is in server ticks. The host advances the phases on TimeManager.OnTick, and every
+    // phase's start tick is synced (_phaseStartTick); the durations come from the prefab, which
+    // every peer has. Each peer draws the marker and the fall from its own estimate of the
+    // server's tick (TimeManager.Tick), not from when the phase change reached it, so every
+    // player sees the crate land at the same moment as the host, whatever their ping.
+    //
+    // The landing hit has a short grace (landingGraceSeconds): a player is thrown only if they
+    // are under the crate on the landing tick and still under it after the grace. The host sees a
+    // remote player's movement a little late; the grace lets a last-moment dodge that player saw
+    // on their own screen reach the host before the hit is decided. Nobody who walks under the
+    // crate after it landed is thrown.
     //
     // The crate is not solid by default (solidWhenLanded): replay assumes static world geometry,
     // and a collider that appears mid-match costs corrections for anyone touching it.
@@ -53,6 +65,8 @@ namespace GAUNTLET.Gameplay.Objectives
         [SerializeField] private float impactLaunchScaling = 0.22f;
         [Tooltip("Degrees above level the landing throws players, outward from the crate's centre.")]
         [SerializeField] private float impactUpAngle = 55f;
+        [Tooltip("Seconds after landing a player must still be under the crate to be thrown. Gives a remote player's last-moment dodge time to reach the host. Zero: decided on the landing tick.")]
+        [SerializeField] private float landingGraceSeconds = 0.1f;
 
         [Header("Punchable")]
         [Tooltip("Punches it takes to break the crate.")]
@@ -84,14 +98,20 @@ namespace GAUNTLET.Gameplay.Objectives
 
         private readonly SyncVar<int> _phase = new SyncVar<int>((int)DropCratePhase.Telegraph);
         private readonly SyncVar<int> _hits = new SyncVar<int>(0);
+        // Server tick the current phase started on. Set before _phase, so a peer that hears of a
+        // phase change already has its start.
+        private readonly SyncVar<uint> _phaseStartTick = new SyncVar<uint>(0);
 
         // Server
-        private float _phaseEndsAt;
         private readonly Dictionary<SurfCharacter, int> _lastPunchFrame = new Dictionary<SurfCharacter, int>();
+        private readonly List<NetworkedCharacter> _impactCandidates = new List<NetworkedCharacter>();
+        private bool _impactPending;
+        private uint _impactCheckTick;
+        private bool _subscribedToTick;
         private bool _ended;
 
         // Presentation
-        private float _phaseStartedLocal;
+        private bool _landFeedbackShown;
         private float _feedbackStartedLocal = -10f;
         private Color _feedbackColor;
         private float _feedbackStrength;
@@ -121,6 +141,7 @@ namespace GAUNTLET.Gameplay.Objectives
 
         private void OnDestroy()
         {
+            UnsubscribeFromTick();
             _phase.OnChange -= Phase_OnChange;
             _hits.OnChange -= Hits_OnChange;
         }
@@ -139,51 +160,91 @@ namespace GAUNTLET.Gameplay.Objectives
             base.OnStartServer();
             _ended = false;
             _lastPunchFrame.Clear();
-            _phase.Value = (int)DropCratePhase.Telegraph;
+            _impactCandidates.Clear();
+            _impactPending = false;
             _hits.Value = 0;
-            _phaseEndsAt = Time.time + Mathf.Max(0f, telegraphSeconds);
+            ServerSetPhase(DropCratePhase.Telegraph, TimeManager.Tick);
+            if (!_subscribedToTick)
+            {
+                TimeManager.OnTick += TimeManager_OnTick;
+                _subscribedToTick = true;
+            }
+        }
+
+        public override void OnStopServer()
+        {
+            base.OnStopServer();
+            UnsubscribeFromTick();
         }
 
         public override void OnStartClient()
         {
             base.OnStartClient();
-            _phaseStartedLocal = Time.time;
+            // Someone who arrives after the landing does not see it land again.
+            _landFeedbackShown = Phase == DropCratePhase.Landed || Phase == DropCratePhase.Broken;
             ApplyPhasePresentation(Phase);
         }
+
+        private void UnsubscribeFromTick()
+        {
+            if (!_subscribedToTick)
+                return;
+            if (TimeManager != null)
+                TimeManager.OnTick -= TimeManager_OnTick;
+            _subscribedToTick = false;
+        }
+
+        ///// Ticks /////
+
+        private uint SecondsToTicks(float seconds)
+        {
+            return TimeManager.TimeToTicks(Mathf.Max(0f, seconds), TickRounding.RoundUp);
+        }
+
+        private uint TelegraphTicks => SecondsToTicks(telegraphSeconds);
+        private uint FallTicks => Math.Max(1u, SecondsToTicks(fallSeconds));
+        private uint LandedLifetimeTicks => SecondsToTicks(landedLifetimeSeconds);
+        private uint LandingGraceTicks => SecondsToTicks(landingGraceSeconds);
+
+        private float TicksToSeconds(uint ticks) => (float)(ticks * TimeManager.TickDelta);
 
         ///// Server flow /////
 
         private void Update()
         {
-            if (IsServerInitialized)
-                ServerTick();
             UpdatePresentation();
         }
 
-        private void ServerTick()
+        private void ServerSetPhase(DropCratePhase phase, uint startTick)
         {
-            if (_ended)
+            _phaseStartTick.Value = startTick;
+            _phase.Value = (int)phase;
+        }
+
+        private void TimeManager_OnTick()
+        {
+            if (!IsServerInitialized || _ended)
                 return;
 
+            uint tick = TimeManager.Tick;
+            uint start = _phaseStartTick.Value;
             switch (Phase)
             {
                 case DropCratePhase.Telegraph:
-                    if (Time.time >= _phaseEndsAt)
-                    {
-                        _phase.Value = (int)DropCratePhase.Falling;
-                        _phaseEndsAt = Time.time + Mathf.Max(0.01f, fallSeconds);
-                    }
+                    if (tick >= start + TelegraphTicks)
+                        ServerSetPhase(DropCratePhase.Falling, tick);
                     break;
                 case DropCratePhase.Falling:
-                    if (Time.time >= _phaseEndsAt)
+                    if (tick >= start + FallTicks)
                     {
-                        _phase.Value = (int)DropCratePhase.Landed;
-                        _phaseEndsAt = landedLifetimeSeconds > 0f ? Time.time + landedLifetimeSeconds : float.PositiveInfinity;
-                        ServerLandingHit();
+                        ServerSetPhase(DropCratePhase.Landed, tick);
+                        ServerBeginImpact(tick);
                     }
                     break;
                 case DropCratePhase.Landed:
-                    if (Time.time >= _phaseEndsAt)
+                    if (_impactPending && tick >= _impactCheckTick)
+                        ServerResolveImpact();
+                    if (landedLifetimeSeconds > 0f && tick >= start + LandedLifetimeTicks)
                     {
                         Log("expired unbroken");
                         ServerEnd(0f);
@@ -192,28 +253,58 @@ namespace GAUNTLET.Gameplay.Objectives
             }
         }
 
-        // Everyone whose feet are inside the crate's footprint (plus padding), from just below the
-        // ground to a player's height above the crate, is thrown outward from its centre.
-        private void ServerLandingHit()
+        // Landing tick: everyone under the crate now is a candidate. They are thrown after the
+        // grace if they are still under it (ServerResolveImpact).
+        private void ServerBeginImpact(uint landingTick)
         {
+            _impactCandidates.Clear();
+            NetworkedCharacter[] characters = FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None);
+            for (int i = 0; i < characters.Length; i++)
+            {
+                if (IsUnderCrate(characters[i]))
+                    _impactCandidates.Add(characters[i]);
+            }
+
+            _impactCheckTick = landingTick + LandingGraceTicks;
+            _impactPending = true;
+            if (_impactCheckTick <= landingTick)
+                ServerResolveImpact();
+        }
+
+        // Everyone whose feet are inside the crate's footprint (plus padding), from just below the
+        // ground to a player's height above the crate.
+        private bool IsUnderCrate(NetworkedCharacter character)
+        {
+            if (character == null || !character.IsServerInitialized)
+                return false;
+
             Vector3 center = transform.position;
             float halfX = size.x * 0.5f + impactPadding;
             float halfZ = size.z * 0.5f + impactPadding;
             float bottom = center.y - 0.5f;
             float top = center.y + size.y + 1.8f;
 
-            NetworkedCharacter[] characters = FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None);
-            for (int i = 0; i < characters.Length; i++)
+            Vector3 feet = character.CurrentPosition;
+            Vector3 local = Quaternion.Inverse(transform.rotation) * (feet - center);
+            return Mathf.Abs(local.x) <= halfX && Mathf.Abs(local.z) <= halfZ && feet.y >= bottom && feet.y <= top;
+        }
+
+        // After the grace: the candidates still under the crate are thrown outward from its centre.
+        private void ServerResolveImpact()
+        {
+            _impactPending = false;
+            Vector3 center = transform.position;
+            for (int i = 0; i < _impactCandidates.Count; i++)
             {
-                NetworkedCharacter character = characters[i];
-                if (character == null || !character.IsServerInitialized)
+                NetworkedCharacter character = _impactCandidates[i];
+                if (!IsUnderCrate(character))
+                {
+                    if (character != null)
+                        Log($"objectId={character.ObjectId} got out from under it in the grace");
                     continue;
+                }
 
-                Vector3 local = Quaternion.Inverse(transform.rotation) * (character.CurrentPosition - center);
                 Vector3 feet = character.CurrentPosition;
-                if (Mathf.Abs(local.x) > halfX || Mathf.Abs(local.z) > halfZ || feet.y < bottom || feet.y > top)
-                    continue;
-
                 Vector3 outward = feet - center;
                 outward.y = 0f;
                 if (outward.sqrMagnitude < 0.01f)
@@ -226,8 +317,7 @@ namespace GAUNTLET.Gameplay.Objectives
                 if (character.WorldHitServer(impactPercent, impactDamage, impactLaunchBase, impactLaunchScaling, direction, "drop crate"))
                     Log($"landed on objectId={character.ObjectId}");
             }
-
-            LandedRpc();
+            _impactCandidates.Clear();
         }
 
         // IPunchable. Called on the host every tick a punch's hitbox overlaps the crate, so one
@@ -365,9 +455,6 @@ namespace GAUNTLET.Gameplay.Objectives
         ///// Presentation /////
 
         [ObserversRpc]
-        private void LandedRpc() => StartFeedback(Color.white, 0f, 1f);
-
-        [ObserversRpc]
         private void GuardedRpc() => StartFeedback(guardFlashColor, 1f, 0.8f);
 
         [ObserversRpc]
@@ -376,7 +463,6 @@ namespace GAUNTLET.Gameplay.Objectives
         private void Phase_OnChange(int previous, int next, bool asServer)
         {
             // A host may hear this twice (as server and as client); both apply the same change.
-            _phaseStartedLocal = Time.time;
             ApplyPhasePresentation((DropCratePhase)next);
         }
 
@@ -401,33 +487,71 @@ namespace GAUNTLET.Gameplay.Objectives
             Trigger.enabled = landed;
             if (solidCollider != null)
                 solidCollider.enabled = landed && solidWhenLanded;
-            if (indicator != null)
-                indicator.gameObject.SetActive(phase == DropCratePhase.Telegraph || phase == DropCratePhase.Falling);
             if (visual != null)
                 visual.gameObject.SetActive(phase != DropCratePhase.Broken);
         }
 
+        // Seconds since the current phase started, on this peer's estimate of the server's tick
+        // (the host's own tick on the host). Not when the phase change arrived, so a slow
+        // connection does not see the marker fill or the crate fall late.
+        private float PhaseElapsedSeconds()
+        {
+            var timeManager = TimeManager;
+            if (timeManager == null)
+                return 0f;
+            double now = timeManager.Tick + timeManager.GetTickPercentAsDouble();
+            double elapsed = (now - _phaseStartTick.Value) * timeManager.TickDelta;
+            return (float)Math.Max(0d, elapsed);
+        }
+
         private void UpdatePresentation()
         {
+            if (!IsSpawned || TimeManager == null)
+                return;
+
             DropCratePhase phase = Phase;
-            float sinceStart = Time.time - _phaseStartedLocal;
+            float sinceStart = PhaseElapsedSeconds();
+            float telegraph = TicksToSeconds(TelegraphTicks);
+            float fall = TicksToSeconds(FallTicks);
+
+            // Where the drop is on the server's clock. The fall starts when the telegraph's ticks
+            // run out, even if the phase change has not arrived yet.
+            float fallT = -1f;
+            if (phase == DropCratePhase.Telegraph && sinceStart >= telegraph)
+                fallT = (sinceStart - telegraph) / Mathf.Max(0.001f, fall);
+            else if (phase == DropCratePhase.Falling)
+                fallT = sinceStart / Mathf.Max(0.001f, fall);
+            fallT = fallT < 0f ? -1f : Mathf.Clamp01(fallT);
+
+            bool landedVisual = phase == DropCratePhase.Landed || fallT >= 1f;
+            if (landedVisual && !_landFeedbackShown && phase != DropCratePhase.Broken)
+            {
+                _landFeedbackShown = true;
+                StartFeedback(Color.white, 0f, 1f);
+            }
+
+            if (indicator != null)
+            {
+                bool showIndicator = (phase == DropCratePhase.Telegraph || phase == DropCratePhase.Falling) && !landedVisual;
+                if (indicator.gameObject.activeSelf != showIndicator)
+                    indicator.gameObject.SetActive(showIndicator);
+            }
 
             if (visual != null)
             {
                 float height = 0f;
-                if (phase == DropCratePhase.Telegraph)
+                if (landedVisual)
+                    height = 0f;
+                else if (fallT >= 0f)
+                    height = dropHeight * (1f - fallT * fallT); // accelerating, like a real fall
+                else if (phase == DropCratePhase.Telegraph)
                     height = dropHeight;
-                else if (phase == DropCratePhase.Falling)
-                {
-                    float t = Mathf.Clamp01(sinceStart / Mathf.Max(0.01f, fallSeconds));
-                    height = dropHeight * (1f - t * t); // accelerating, like a real fall
-                }
 
                 // Squash on landing and on hits; a little shake on hits.
                 float sinceFeedback = Time.time - _feedbackStartedLocal;
                 float pulse = Mathf.Exp(-sinceFeedback * 12f) * _feedbackStrength;
                 Vector3 shake = Vector3.zero;
-                if (pulse > 0.01f && phase == DropCratePhase.Landed)
+                if (pulse > 0.01f && landedVisual)
                     shake = new Vector3(Mathf.Sin(Time.time * 90f), 0f, Mathf.Cos(Time.time * 77f)) * 0.06f * pulse;
 
                 float damage = Mathf.Clamp01(_hits.Value / (float)Mathf.Max(1, punchesToBreak));
@@ -444,7 +568,7 @@ namespace GAUNTLET.Gameplay.Objectives
             if (indicator != null && indicator.gameObject.activeSelf)
             {
                 float countdown = phase == DropCratePhase.Telegraph
-                    ? Mathf.Clamp01(sinceStart / Mathf.Max(0.01f, telegraphSeconds))
+                    ? Mathf.Clamp01(sinceStart / Mathf.Max(0.01f, telegraph))
                     : 1f;
                 float beat = 1f + 0.06f * Mathf.Sin(Time.time * Mathf.Lerp(6f, 22f, countdown));
                 indicator.localScale = new Vector3(size.x + impactPadding * 2f, 1f, size.z + impactPadding * 2f) * beat;
