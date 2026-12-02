@@ -44,8 +44,8 @@ namespace Fragsurf.Movement {
 
     /// <summary>
     /// The player colour palettes and the materials that go with each colour. Lives on the
-    /// NetworkManager prefab. Which palette a session uses is a lobby setting; which colour of
-    /// it a player wears comes from the lobby too (NetworkedCharacter.SetAppearanceServer).
+    /// NetworkManager prefab. Every session uses <see cref="DefaultPalette"/>; which colour of
+    /// it a player wears comes from the lobby (NetworkedCharacter.SetAppearanceServer).
     ///
     /// Palettes can be authored on the prefab. With none authored, the built-in ones are used:
     /// their first two colours of "Classic" are the authored blue and red material sets, and
@@ -91,6 +91,9 @@ namespace Fragsurf.Movement {
         public static PlayerPalette[] Palettes => Instance != null ? Instance.ResolvePalettes() : BuiltInPalettes(null);
 
         public static int PaletteCount => Palettes.Length;
+
+        /// <summary>The palette every session uses. There is no rule to choose another.</summary>
+        public const int DefaultPalette = 0;
 
         public static string PaletteName(int palette) {
             PlayerPalette resolved = Palette(palette);

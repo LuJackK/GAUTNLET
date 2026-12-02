@@ -114,6 +114,7 @@ namespace Fragsurf.Movement {
         public int shieldCharges;
         public int shieldTimer;
         public int jetpackFuel;
+        public int slamCharges;
         public int hitstunTicks;
         public int hitstunBufferedPresses;
         public int hitstunHeldLock;
@@ -226,6 +227,7 @@ namespace Fragsurf.Movement {
             shieldCharges = s.shieldCharges,
             shieldTimer = Bits(s.shieldTimer),
             jetpackFuel = Bits(s.jetpackFuel),
+            slamCharges = s.slamCharges,
             hitstunTicks = s.hitstunTicks,
             hitstunBufferedPresses = s.hitstunBufferedPresses,
             hitstunHeldLock = s.hitstunHeldLock,

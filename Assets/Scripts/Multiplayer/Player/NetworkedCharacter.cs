@@ -532,17 +532,6 @@ namespace Fragsurf.Movement {
             AppearanceChanged?.Invoke();
         }
 
-        // A hit from a team-mate does nothing unless the session allows friendly fire.
-        private bool IsProtectedFrom(NetworkedCharacter attacker) {
-            if (attacker == null || attacker == this || _team.Value < 0 || attacker._team.Value != _team.Value)
-                return false;
-            if (!Lobby.TryGetInstance(out Lobby lobby))
-                return false;
-
-            LobbySettings settings = lobby.Settings;
-            return LobbyRules.TeamsEnabled(settings.teamCount) && !settings.friendlyFire;
-        }
-
         private void EnsurePlayerMaterialApplicator() {
             if (_materialApplicator == null)
                 _materialApplicator = GetComponent<PlayerMaterialApplicator>();
@@ -559,7 +548,7 @@ namespace Fragsurf.Movement {
                 return;
 
             NetworkedCharacter attacker = ResolveHitboxOwner(hitbox);
-            if (IsProtectedFrom(attacker)) {
+            if (IsTeamMate(attacker)) {
                 if (_combatDebugLogging)
                     Debug.Log($"[NetworkedCharacter] Server ignored a hit from a team-mate. defenderObjectId={ObjectId}, attackerObjectId={attacker.ObjectId}, team={_team.Value}", this);
                 return;
@@ -764,7 +753,7 @@ namespace Fragsurf.Movement {
             return true;
         }
 
-        // Same team in a team game, whatever the friendly fire rule.
+        // Same team in a team game. A team-mate's hit does nothing.
         private bool IsTeamMate(NetworkedCharacter other) {
             if (other == null || other == this || _team.Value < 0 || other._team.Value != _team.Value)
                 return false;

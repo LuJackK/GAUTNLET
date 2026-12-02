@@ -73,7 +73,7 @@ Suggested spike before any content work: add damage, the knockback formula, a hi
 ## Teams and free-for-all
 
 - Team games already colour players by team. Area attacks (rocket blasts, slam shockwaves, crate impacts) also need team colour, so players can tell at a glance whether a blast can hurt them.
-- Friendly fire is already a lobby rule. Open: does a team-mate's hit still cause knockback when friendly fire is off? Knocking an ally to safety (or off the stage) is interesting, but should be a rule, not an accident.
+- There is no friendly fire rule: a team-mate's hit does nothing. Open: should a team-mate's hit still cause knockback? Knocking an ally to safety (or off the stage) is interesting, but should be a rule, not an accident.
 
 ## Rocket fist (new base ability)
 

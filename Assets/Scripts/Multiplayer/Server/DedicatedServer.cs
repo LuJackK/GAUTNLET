@@ -18,7 +18,7 @@ namespace GAUNTLET.Networking
     /// It runs when the player is started with -server (any build, normally together with
     /// -batchmode -nographics) or in a Unity Dedicated Server build, where no flag is needed.
     /// Arguments: -port &lt;n&gt;, -map &lt;scene name or random&gt;, -mappool &lt;A,B,...&gt;, -maxplayers &lt;n&gt;, -name &lt;text&gt;,
-    /// -teams &lt;n&gt;, -friendlyfire, -palette &lt;n&gt;, -nodiscovery (DedicatedServerOptions).
+    /// -teams &lt;n&gt;,-nodiscovery (DedicatedServerOptions).
     /// By default there is no lobby phase: the match runs from the start and clients drop in.
     /// With -lobby the server starts in the lobby hub instead, and the first player to join owns
     /// the lobby and starts the match (<see cref="Lobby"/>).
@@ -238,7 +238,6 @@ namespace GAUNTLET.Networking
             Debug.Log($"[DedicatedServer] Ready. name='{rules.name}', build={BuildIdentity.Id}, port={transport.GetPort()} (UDP), mode={mode}, map={(_options.LobbyMode ? LobbyRules.MapLabel(rules) : _map)}, " +
                       $"tickRate={_manager.TimeManager.TickRate}, maxPlayers={rules.maxPlayers}, " +
                       $"teams={(LobbyRules.TeamsEnabled(rules.teamCount) ? rules.teamCount.ToString() : "free-for-all")}, " +
-                      $"friendlyFire={rules.friendlyFire}, palette={rules.palette}, " +
                       $"rounds={(rules.roundWinRule == RoundWinRule.BestOf ? "best of" : "first to")} {rules.rounds}, stocks={rules.stocks}, " +
                       $"password={(lobby.ServerHasPassword ? "set" : "none")}, diagnostics={(diagnostics ? "on" : "off")}, " +
                       $"lanDiscovery={(_options.Advertise ? $"UDP {LanDiscovery.Port}" : "off")}.");

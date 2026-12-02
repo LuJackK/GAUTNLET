@@ -11,8 +11,9 @@
 .g-hidden { display: none; }
 
 /* ---------- backgrounds ---------- */
-/* Menu screens over the menu scene: solid ground with the kit's vignette. */
-.g-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: var(--bg-100); }
+/* Menu screens over the menu scene: the poster scene seen from its camera, with the kit's vignette.
+   The image is rendered by GAUNTLET > UI > Capture Menu Backdrop From Poster Scene; the solid ground shows until it exists. */
+.g-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: var(--bg-100); background-image: resource("UI/Art/Backgrounds/menu-backdrop"); -unity-background-scale-mode: scale-and-crop; }
 /* Overlays over gameplay: the scene stays visible behind a dark scrim. */
 .g-dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: var(--scrim); }
 
@@ -52,16 +53,11 @@
 
 /* ---------- main menu and pause ---------- */
 .g-menu-screen > .au-screen-main { justify-content: center; padding-left: 72px; }
-.g-title { font-size: 96px; letter-spacing: 6px; }
-.g-tagline { margin: 0 0 40px 4px; }
-.au-root .g-tagline { color: var(--accent); }
+.g-title { font-size: 96px; letter-spacing: 6px; margin-bottom: 40px; }
+.g-pause-title { margin-bottom: 32px; }
 .g-menu > .au-menubtn { margin-bottom: 2px; }
-.g-meta { margin: -2px 0 8px 54px; font-size: 12px; }
-.au-root .g-meta { color: var(--ink-dim); }
 
 /* ---------- screen headers ---------- */
-.g-subtitle { margin: 0 0 16px 52px; }
-.au-root .g-subtitle { color: var(--ink-muted); }
 
 /* ---------- settings ---------- */
 .g-settings-scroll { flex-grow: 1; max-width: 960px; }
@@ -79,10 +75,15 @@
 .unity-button.au-map { width: 272px; align-items: stretch; }
 .au-map > .au-thumb { height: 153px; -unity-background-image-tint-color: #ffffff; }
 .au-map.is-focus .au-thumb > .au-edge, .au-map:hover .au-thumb > .au-edge { -unity-background-image-tint-color: var(--highlight); }
-.g-thumb-empty { background-color: var(--bg-300); align-items: center; justify-content: center; }
+.g-thumb-empty { align-items: center; justify-content: center; }
+/* The empty thumbnail is filled in the frame's cut-corner shape, not as a rectangle. */
+.au-map > .au-thumb.g-thumb-empty {
+    background-image: resource("UI/Art/Frames/frame-fill-lg");
+    -unity-slice-left: 20; -unity-slice-top: 20; -unity-slice-right: 20; -unity-slice-bottom: 20;
+    -unity-background-scale-mode: stretch-to-fill;
+    -unity-background-image-tint-color: var(--bg-300);
+}
 .au-root .au-map:hover .au-mapname { color: var(--accent); }
-.g-mapscene { font-size: 12px; margin: 0; padding: 0; }
-.au-root .g-mapscene { color: var(--ink-dim); }
 
 /* ---------- server browser ---------- */
 .g-browser-list { flex-grow: 1; max-width: 1040px; }
@@ -101,8 +102,6 @@
 
 /* ---------- lobby ---------- */
 .g-lobby { width: 1160px; height: 640px; }
-.g-lobby-sub { margin: 4px 0 0 0; }
-.au-root .g-lobby-sub { color: var(--ink-muted); }
 .g-lobby-body { flex-direction: row; flex-grow: 1; margin-top: 16px; }
 .g-roster { flex-grow: 1; flex-basis: 0; margin-right: 24px; }
 .g-roster .au-roster-head { margin-bottom: 4px; }
@@ -110,6 +109,29 @@
 .au-slot.g-slot { height: 38px; }
 .au-slot.g-slot > .au-avatar { width: 26px; height: 26px; }
 .g-team-label { width: 80px; -unity-text-align: middle-right; font-size: 13px; letter-spacing: 2px; -unity-font-style: bold; margin: 0 8px 0 0; padding: 0; }
+
+/* Scoreboard (the lobby overlay during a match) */
+.g-score-head { flex-direction: row; align-items: center; height: 24px; padding: 0 12px 0 53px; border-bottom-width: 1px; border-color: var(--line-100); }
+.g-score-head > Label { font-size: 11px; letter-spacing: 2px; margin: 0; padding: 0; }
+.au-root .g-score-head > Label { color: var(--ink-dim); }
+.g-col-name { flex-grow: 1; flex-basis: 0; }
+.g-col-stocks { width: 140px; }
+.g-col-wins { width: 56px; -unity-text-align: middle-center; }
+.g-col-ping { width: 76px; }
+.g-score-head > .g-col-ping { -unity-text-align: middle-right; }
+.g-crown { margin-right: 6px; }
+.g-stocks { flex-direction: row; align-items: center; }
+.g-stocks > .g-tag { margin-left: 0; }
+.g-stock { width: 12px; height: 12px; margin-right: 5px; rotate: 45deg; }
+.g-stock.is-lost { border-width: 1px; border-color: var(--line-200); background-color: rgba(0, 0, 0, 0); }
+.g-wins { font-size: 16px; -unity-font-style: bold; margin: 0; padding: 0; }
+.au-slot.g-slot > .g-col-ping { justify-content: flex-end; }
+.au-slot.g-slot.is-out > .au-avatar, .au-slot.g-slot.is-out > .au-slot-who, .au-slot.g-slot.is-out > .g-wins { opacity: 0.45; }
+.g-team-head { flex-direction: row; align-items: center; height: 30px; margin-top: 10px; padding-right: 12px; }
+.g-team-head-stripe { width: 3px; height: 16px; margin-right: 12px; }
+.g-team-head-name { font-size: 14px; letter-spacing: 3px; -unity-font-style: bold; margin: 0; padding: 0; }
+.g-team-head-wins { font-size: 12px; letter-spacing: 2px; -unity-font-style: bold; margin: 0; padding: 0; }
+.au-root .g-team-head-wins { color: var(--highlight); }
 .au-slot > .au-iconbtn { width: 30px; height: 30px; }
 .g-side { width: 400px; }
 .g-side .au-setgroup { padding: 8px 12px 4px 12px; }
@@ -134,7 +156,6 @@
 .g-banner { flex-direction: row; align-items: center; padding: 6px 16px; margin-bottom: 6px; background-color: rgba(5, 7, 11, 0.62); border-left-width: 3px; border-color: var(--accent); }
 .g-banner > Label { font-size: 15px; -unity-font-style: bold; letter-spacing: 2px; margin: 0; padding: 0; }
 .g-banner > .au-key { margin: 0 8px 0 0; }
-.g-banner-gold { border-color: var(--highlight); }
 
 /* Per-row reset buttons appear only on the row under the pointer or focus: no column of icons. */
 .au-setrow > .au-iconbtn { opacity: 0; transition-property: opacity; transition-duration: 80ms; }

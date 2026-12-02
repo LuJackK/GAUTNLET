@@ -161,6 +161,8 @@ namespace Fragsurf.Movement {
         public float shieldTimer = 0f;
         // Seconds of jetpack thrust left from pickups (JetpackConfig.requiresFuel).
         public float jetpackFuel = 0f;
+        // Slams left from pickups (SlamConfig.requiresCharges). One is used when a slam starts.
+        public int slamCharges = 0;
 
         // Hitstun (Knockback mode; SurfCharacter.Hitstun.cs). Ticks of no control left, set only by
         // the host when a launch lands. Presses of InputFrame.HitstunBufferButtons in the last

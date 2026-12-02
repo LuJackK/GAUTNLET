@@ -16,7 +16,9 @@ namespace Fragsurf.Movement {
         // Jetpack fuel, in seconds of thrust.
         Jetpack,
         // Absorbs hits, one per charge.
-        Shield
+        Shield,
+        // Slams (R), one per charge (SlamConfig.requiresCharges).
+        Slam
     }
 
     public enum PickupBuffStacking {
@@ -59,6 +61,7 @@ namespace Fragsurf.Movement {
         public static bool ParryBreakActive(MoveData s) => s.parryBreakCharges > 0 && s.parryBreakTimer > 0f;
         public static bool ShieldActive(MoveData s) => s.shieldCharges > 0 && s.shieldTimer > 0f;
         public static bool HasJetpackFuel(MoveData s) => s.jetpackFuel > 0f;
+        public static bool HasSlamCharge(MoveData s) => s.slamCharges > 0;
 
         // How fast the melee and parry cooldowns run down, as a multiple of real time.
         public static float MeleeCooldownRate(MoveData s, PickupBuffConfig config) {
@@ -86,7 +89,7 @@ namespace Fragsurf.Movement {
         }
 
         // Gives a buff. seconds is how long it lasts (zero or less: no time limit); amount is the
-        // charges for ParryBreak and Shield and the seconds of fuel for Jetpack, and is ignored by
+        // charges for ParryBreak, Shield and Slam and the seconds of fuel for Jetpack, and is ignored by
         // the rest. cap limits charges or fuel after stacking (zero or less: no cap).
         public static void Grant(MoveData s, PickupBuffKind kind, float seconds, float amount,
                                  PickupBuffStacking stacking = PickupBuffStacking.Refresh, float cap = 0f) {
@@ -112,13 +115,17 @@ namespace Fragsurf.Movement {
                 case PickupBuffKind.Jetpack:
                     s.jetpackFuel = Stack(s.jetpackFuel, Mathf.Max(0f, amount), stacking, cap);
                     break;
+                case PickupBuffKind.Slam:
+                    // Slam charges have no time limit; seconds is ignored.
+                    s.slamCharges = Mathf.RoundToInt(Stack(s.slamCharges, charges, stacking, cap));
+                    break;
             }
         }
 
         public static void Clear(MoveData s) {
             s.meleeCooldownBuffTimer = s.shieldPierceTimer = s.parryBuffTimer = 0f;
             s.parryBreakTimer = s.shieldTimer = s.jetpackFuel = 0f;
-            s.parryBreakCharges = s.shieldCharges = 0;
+            s.parryBreakCharges = s.shieldCharges = s.slamCharges = 0;
         }
 
         public static void Copy(MoveData from, MoveData to) {
@@ -130,6 +137,7 @@ namespace Fragsurf.Movement {
             to.shieldCharges = from.shieldCharges;
             to.shieldTimer = from.shieldTimer;
             to.jetpackFuel = from.jetpackFuel;
+            to.slamCharges = from.slamCharges;
         }
 
         // Uses one parry-break charge. Called when a punch's lunge ends.
@@ -137,6 +145,11 @@ namespace Fragsurf.Movement {
             if (s.parryBreakCharges <= 0) return;
             s.parryBreakCharges--;
             if (s.parryBreakCharges <= 0) s.parryBreakTimer = 0f;
+        }
+
+        // Uses one slam charge. Called when a slam starts.
+        public static void SpendSlam(MoveData s) {
+            if (s.slamCharges > 0) s.slamCharges--;
         }
 
         // Uses one shield charge for a hit. False when there is no shield to take it.

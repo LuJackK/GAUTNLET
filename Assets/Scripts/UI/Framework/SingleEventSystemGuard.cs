@@ -30,6 +30,7 @@ namespace GAUNTLET.UI
                 go.AddComponent<InputSystemUIInputModule>();
             }
 
+            bool disabledAny = false;
             EventSystem[] systems = Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None);
             for (int i = 0; i < systems.Length; i++)
             {
@@ -41,6 +42,18 @@ namespace GAUNTLET.UI
                 foreach (BaseInputModule module in other.GetComponents<BaseInputModule>())
                     module.enabled = false;
                 other.enabled = false;
+                disabledAny = true;
+            }
+
+            // Enabling a scene's EventSystem made it UI Toolkit's active one, and disabling it
+            // cleared that to null rather than handing it back. The persistent one keeps sending
+            // navigation (WASD, arrows) to the panel, whose handler then throws a
+            // NullReferenceException in PanelEventHandler.ProcessImguiEvents. Re-enabling the
+            // persistent one registers it again.
+            if (disabledAny)
+            {
+                persistent.enabled = false;
+                persistent.enabled = true;
             }
 
             return persistent;

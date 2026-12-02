@@ -5,6 +5,7 @@
 .au-icon--ready { background-image: resource("UI/Art/Icons/ready"); }
 .au-icon--not-ready { background-image: resource("UI/Art/Icons/not-ready"); }
 .au-icon--host { background-image: resource("UI/Art/Icons/host"); }
+.au-icon--crown { background-image: resource("UI/Art/Icons/crown"); }
 .au-icon--ping-good { background-image: resource("UI/Art/Icons/ping-good"); }
 .au-icon--ping-mid { background-image: resource("UI/Art/Icons/ping-mid"); }
 .au-icon--ping-bad { background-image: resource("UI/Art/Icons/ping-bad"); }

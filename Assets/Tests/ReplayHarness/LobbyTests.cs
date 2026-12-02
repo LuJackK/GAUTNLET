@@ -80,10 +80,9 @@ namespace Fragsurf.ReplayHarness {
 
         [Test]
         public void Settings_AreBroughtIntoRange() {
-            LobbySettings settings = new LobbySettings { maxPlayers = 500, teamCount = 9, palette = -3 }.Sanitized();
+            LobbySettings settings = new LobbySettings { maxPlayers = 500, teamCount = 9 }.Sanitized();
             Assert.AreEqual(LobbyRules.MaxPlayersLimit, settings.maxPlayers);
             Assert.AreEqual(LobbyRules.MaxTeams, settings.teamCount);
-            Assert.AreEqual(0, settings.palette);
             Assert.IsFalse(string.IsNullOrEmpty(settings.name));
 
             Assert.AreEqual(8, LobbySettings.Default(Map).maxPlayers, "eight players unless told otherwise");
@@ -103,7 +102,7 @@ namespace Fragsurf.ReplayHarness {
         [Test]
         public void ServerOptions_ReadTheSessionRules() {
             DedicatedServerOptions options = DedicatedServerOptions.Parse(new[] {
-                "-server", "-name", "Friday", "-maxplayers", "16", "-teams", "2", "-friendlyfire", "-palette", "1", "-nodiscovery",
+                "-server", "-name", "Friday", "-maxplayers", "16", "-teams", "2", "-nodiscovery",
             }, false);
             Assert.IsNull(options.Error);
             Assert.IsFalse(options.Advertise);
@@ -112,8 +111,6 @@ namespace Fragsurf.ReplayHarness {
             Assert.AreEqual("Friday", rules.name);
             Assert.AreEqual(16, rules.maxPlayers);
             Assert.AreEqual(2, rules.teamCount);
-            Assert.IsTrue(rules.friendlyFire);
-            Assert.AreEqual(1, rules.palette);
 
             LobbySettings defaults = DedicatedServerOptions.Parse(new[] { "-server" }, false).ToLobbySettings();
             Assert.AreEqual(LobbyRules.DefaultMaxPlayers, defaults.maxPlayers);
@@ -128,7 +125,6 @@ namespace Fragsurf.ReplayHarness {
 
         [Test]
         public void Palettes_HaveEnoughColoursForEightPlayers() {
-            Assert.GreaterOrEqual(PlayerMaterialManager.PaletteCount, 2, "more than one palette to choose from");
             for (int palette = 0; palette < PlayerMaterialManager.PaletteCount; palette++) {
                 var colours = new System.Collections.Generic.HashSet<Color>();
                 for (int i = 0; i < 8; i++) {
@@ -360,7 +356,6 @@ namespace Fragsurf.ReplayHarness {
 
             LobbySettings settings = LobbySettings.Default(Map, "Test lobby");
             settings.teamCount = 2;
-            settings.palette = 1;
             GameSession.HostLobby(manager, settings, advertise: false);
 
             Lobby lobby = Lobby.Instance;
@@ -400,7 +395,7 @@ namespace Fragsurf.ReplayHarness {
             LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored StartMatch from client 900"));
             Assert.IsFalse(lobby.ServerHandleRequest(900, new LobbyRequestBroadcast { kind = LobbyRequestKind.StartMatch }));
             LobbySettings forged = lobby.Settings;
-            forged.friendlyFire = true;
+            forged.stocks = 7;
             LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored SetSettings from client 900"));
             Assert.IsFalse(lobby.ServerHandleRequest(900, new LobbyRequestBroadcast { kind = LobbyRequestKind.SetSettings, settings = forged }));
             LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored Kick from client 900"));
@@ -408,17 +403,17 @@ namespace Fragsurf.ReplayHarness {
             LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"Ignored ReturnToLobby from client 900"));
             Assert.IsFalse(lobby.ServerHandleRequest(900, new LobbyRequestBroadcast { kind = LobbyRequestKind.ReturnToLobby }));
             Assert.AreEqual(LobbyPhase.Lobby, lobby.Phase);
-            Assert.IsFalse(lobby.Settings.friendlyFire, "the stranger's rules were not applied");
+            Assert.AreNotEqual(7, lobby.Settings.stocks, "the stranger's rules were not applied");
             Assert.IsTrue(lobby.Roster.Remove(900));
 
             // The owner changes the rules through the same request path.
             LobbySettings rules = lobby.Settings;
-            rules.friendlyFire = true;
+            rules.stocks = 5;
             rules.map = LobbyRules.HubSceneName;   // not a map; the server keeps the current one
             lobby.RequestSettings(rules);
-            for (int frame = 0; frame < 120 && !lobby.Settings.friendlyFire; frame++)
+            for (int frame = 0; frame < 120 && lobby.Settings.stocks != 5; frame++)
                 yield return null;
-            Assert.IsTrue(lobby.Settings.friendlyFire, "the owner's rule change was applied");
+            Assert.AreEqual(5, lobby.Settings.stocks, "the owner's rule change was applied");
             Assert.AreEqual(Map, lobby.Settings.map, "the hub cannot be chosen as the map");
 
             lobby.RequestStartMatch();
@@ -429,7 +424,7 @@ namespace Fragsurf.ReplayHarness {
             Assert.IsFalse(lobby.InHub);
             Assert.IsFalse(SceneManager.GetSceneByName(LobbyRules.HubSceneName).isLoaded, "the map replaced the hub");
             Assert.AreEqual(1, owned.Team);
-            Assert.AreEqual(1, owned.PaletteIndex);
+            Assert.AreEqual(PlayerMaterialManager.DefaultPalette, owned.PaletteIndex);
             Assert.AreEqual(1, owned.ColorIndex, "in a team game the character wears the team's colour");
             Assert.AreEqual(1, Object.FindObjectsByType<NetworkedCharacter>(FindObjectsSortMode.None).Length, "one character per player");
             Assert.AreEqual(Map, lobby.CurrentMap, "the map being played is known");

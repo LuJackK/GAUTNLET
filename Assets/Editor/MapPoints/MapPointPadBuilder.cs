@@ -1,14 +1,19 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using GAUNTLET.Gameplay.Pickups;
 using GAUNTLET.Networking;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // Builds the map point pads: one pad model with four floor colours. Green is a player spawn point
 // (SpawnPoint); white, red and blue are item points (PickupSpawnLocation), each with its own random
 // pool. GAUNTLET > Map Points. A prefab is built only while it does not exist, so values tuned on it
-// (pool, interval, team) stay; delete it to rebuild.
+// (pool, interval, team) stay; delete it to rebuild, or use Rebuild, which overwrites all four.
+// Replace Spots With Pads puts a pad on the ground under every old SpawnPoint and
+// PickupSpawnLocation in the open scene and removes the old marker.
 // Unity -batchmode -quit -executeMethod MapPointPadBuilder.BuildBatch
 public static class MapPointPadBuilder {
     private const string ModelFolder = "Assets/Art/Models/MapPoints";
@@ -23,6 +28,11 @@ public static class MapPointPadBuilder {
     private const float FloorLift = 0.02f;
     // Where an item point's pickup appears, above the root.
     private const float PickupHeight = 1.0f;
+    // Where a player spawns, above the root. The player's origin is the middle of its 2 m body.
+    private const float SpawnHeight = 1.2f;
+
+    public const string SpawnPadName = "SpawnPad_Green";
+    public static readonly string[] ItemPadNames = { "ItemPad_White", "ItemPad_Red", "ItemPad_Blue" };
 
     private sealed class Pad {
         public string Name;
@@ -44,7 +54,12 @@ public static class MapPointPadBuilder {
     };
 
     [MenuItem("GAUNTLET/Map Points/Build Map Point Prefabs")]
-    public static void Build() {
+    public static void BuildMissing() => Build(overwrite: false);
+
+    [MenuItem("GAUNTLET/Map Points/Rebuild Map Point Prefabs (overwrites tuning)")]
+    public static void Rebuild() => Build(overwrite: true);
+
+    public static void Build(bool overwrite) {
         EnsureFolder(MaterialFolder);
         EnsureFolder(PrefabFolder);
         PrepareModelImport();
@@ -58,7 +73,7 @@ public static class MapPointPadBuilder {
 
         foreach (Pad pad in Pads) {
             string path = $"{PrefabFolder}/{pad.Name}.prefab";
-            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) != null) {
+            if (!overwrite && AssetDatabase.LoadAssetAtPath<GameObject>(path) != null) {
                 Debug.Log($"[MapPointPadBuilder] {path} already exists; delete it to rebuild.");
                 continue;
             }
@@ -70,7 +85,7 @@ public static class MapPointPadBuilder {
 
     public static void BuildBatch() {
         try {
-            Build();
+            Build(overwrite: false);
         } catch (Exception exception) {
             Debug.LogException(exception);
             EditorApplication.Exit(1);
@@ -87,7 +102,10 @@ public static class MapPointPadBuilder {
             CopyModel(model.transform, visual.transform, body, floor, outline);
 
             if (pad.Pool == null) {
-                SpawnPoint spawn = root.AddComponent<SpawnPoint>();
+                GameObject point = new GameObject("SpawnPoint");
+                point.transform.SetParent(root.transform, false);
+                point.transform.localPosition = new Vector3(0f, SpawnHeight, 0f);
+                SpawnPoint spawn = point.AddComponent<SpawnPoint>();
                 SerializedObject serialized = new SerializedObject(spawn);
                 serialized.FindProperty("gizmoColor").colorValue = pad.Gizmo;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -117,11 +135,102 @@ public static class MapPointPadBuilder {
                 serialized.ApplyModifiedPropertiesWithoutUndo();
             }
 
+            // Saving over an existing prefab keeps its GUID, so placed pads keep pointing at it.
             PrefabUtility.SaveAsPrefabAsset(root, path);
             Debug.Log($"[MapPointPadBuilder] Built {path}.");
         } finally {
             UnityEngine.Object.DestroyImmediate(root);
         }
+    }
+
+    [MenuItem("GAUNTLET/Map Points/Replace Spots With Pads In Open Scene")]
+    public static void ReplaceSpotsInOpenScene() {
+        Scene scene = SceneManager.GetActiveScene();
+        ReplaceSpots(scene);
+        EditorSceneManager.MarkSceneDirty(scene);
+    }
+
+    // Every SpawnPoint becomes a green pad and every PickupSpawnLocation an item pad (white, red,
+    // blue in turn), on the ground under the old marker, under one "MapPoints" object. Spots that
+    // are already pads are left alone. Returns the number of pads placed.
+    public static int ReplaceSpots(Scene scene) {
+        Physics.SyncTransforms();
+        var spawns = new List<SpawnPoint>();
+        var items = new List<PickupSpawnLocation>();
+        foreach (GameObject root in scene.GetRootGameObjects()) {
+            spawns.AddRange(root.GetComponentsInChildren<SpawnPoint>(true));
+            items.AddRange(root.GetComponentsInChildren<PickupSpawnLocation>(true));
+        }
+        spawns.RemoveAll(IsPad);
+        items.RemoveAll(IsPad);
+        spawns.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+        items.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+
+        int placed = 0;
+        foreach (SpawnPoint spawn in spawns) {
+            GameObject pad = PlacePad(scene, SpawnPadName, spawn.transform.position, spawn.transform.eulerAngles.y, SpawnHeight);
+            SpawnPoint padSpawn = pad.GetComponentInChildren<SpawnPoint>();
+            SerializedObject serialized = new SerializedObject(padSpawn);
+            serialized.FindProperty("team").intValue = spawn.Team;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            RemoveMarker(spawn);
+            placed++;
+        }
+        for (int i = 0; i < items.Count; i++) {
+            PlacePad(scene, ItemPadNames[i % ItemPadNames.Length], items[i].transform.position, items[i].transform.eulerAngles.y, PickupHeight);
+            RemoveMarker(items[i]);
+            placed++;
+        }
+        Debug.Log($"[MapPointPadBuilder] '{scene.name}': replaced {spawns.Count} spawn points and {items.Count} item spots with pads.");
+        return placed;
+    }
+
+    // Puts a pad on the ground under `spot` (within 50 m), tilted to the surface on a slope. With no
+    // ground under it, the pad goes `heightAboveRoot` below the spot so the point stays where it was.
+    public static GameObject PlacePad(Scene scene, string padName, Vector3 spot, float yaw, float heightAboveRoot) {
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PrefabFolder}/{padName}.prefab");
+        if (prefab == null)
+            throw new InvalidOperationException($"[MapPointPadBuilder] No prefab {padName}; build the map point prefabs first.");
+
+        Vector3 position;
+        Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
+        if (Physics.Raycast(spot + Vector3.up * 0.5f, Vector3.down, out RaycastHit hit, 50f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) {
+            position = hit.point;
+            if (hit.normal.y < 0.97f)
+                rotation = Quaternion.FromToRotation(Vector3.up, hit.normal) * rotation;
+        } else {
+            position = spot - Vector3.up * heightAboveRoot;
+            Debug.LogWarning($"[MapPointPadBuilder] '{scene.name}': no ground under {spot}; {padName} placed in the air. Move it.");
+        }
+
+        GameObject pad = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+        pad.transform.SetPositionAndRotation(position, rotation);
+        pad.transform.SetParent(MapPointsRoot(scene), true);
+        Undo.RegisterCreatedObjectUndo(pad, "Place Map Point Pad");
+        return pad;
+    }
+
+    private static Transform MapPointsRoot(Scene scene) {
+        foreach (GameObject root in scene.GetRootGameObjects())
+            if (root.name == "MapPoints")
+                return root.transform;
+        GameObject created = new GameObject("MapPoints");
+        SceneManager.MoveGameObjectToScene(created, scene);
+        return created.transform;
+    }
+
+    private static bool IsPad(Component component) {
+        string path = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(component.gameObject);
+        return !string.IsNullOrEmpty(path) && path.StartsWith(PrefabFolder + "/", StringComparison.Ordinal);
+    }
+
+    // The old marker's object goes if the marker was all it held; otherwise only the component does.
+    private static void RemoveMarker(Component marker) {
+        GameObject go = marker.gameObject;
+        if (go.transform.childCount == 0 && go.GetComponents<Component>().Length == 2)
+            Undo.DestroyObjectImmediate(go);
+        else
+            Undo.DestroyObjectImmediate(marker);
     }
 
     // Copies the imported model's meshes under the pad with our materials. Unity makes one child per

@@ -14,6 +14,8 @@ using UnityEngine;
 // Safe to run again. It creates what is missing and never overwrites an existing effect or
 // definition, so values tuned in the inspector stay. A prefab is rebuilt only while it still has
 // its mesh on the root (the old sphere pickups). To add a pickup, add a line to Pickups and run it.
+// A pickup whose definition this run creates is also added to the drop crate's reward pool, if the
+// crate prefab exists; one taken out of the pool by hand is not added back.
 public static class PickupPlaceholderBuilder {
     private const string PrefabFolder = "Assets/Prefabs/Pickups";
     private const string MaterialFolder = "Assets/Art/Materials/Pickups";
@@ -50,7 +52,10 @@ public static class PickupPlaceholderBuilder {
         new Pickup("ParryBreak", "Parry Break", new Color(1.00f, 0.25f, 0.75f), PickupBuffKind.ParryBreak, 0f, 1f),
         new Pickup("Jetpack", "Jetpack", new Color(0.92f, 0.92f, 0.92f), PickupBuffKind.Jetpack, 0f, 6f, PickupBuffStacking.Add, 12f),
         new Pickup("Shield", "Shield", new Color(0.15f, 0.40f, 1.00f), PickupBuffKind.Shield, 30f, 1f),
+        new Pickup("Slam", "Slam", new Color(0.55f, 0.30f, 0.10f), PickupBuffKind.Slam, 0f, 1f, PickupBuffStacking.Add, 3f),
     };
+
+    private const string DropCratePrefabPath = "Assets/Prefabs/Objectives/DropCrate.prefab";
 
     [MenuItem("Tools/Pickups/Build Placeholder Pickups")]
     public static void Build() {
@@ -58,13 +63,17 @@ public static class PickupPlaceholderBuilder {
         EnsureFolder(MaterialFolder);
         EnsureFolder(DataFolder);
 
+        var definitions = new System.Collections.Generic.List<PickupDefinition>();
         foreach (Pickup pickup in Pickups) {
             Material material = EnsureMaterial(pickup);
             GameObject prefab = EnsurePrefab(pickup, material);
-            EnsureDefinition(pickup, prefab);
+            PickupDefinition definition = EnsureDefinition(pickup, prefab, out bool created);
+            if (created)
+                definitions.Add(definition);
         }
 
         AssetDatabase.SaveAssets();
+        AddToDropCrateRewards(definitions);
         RegisterNetworkPrefabs();
         AssetDatabase.SaveAssets();
         Debug.Log($"[PickupPlaceholderBuilder] Built {Pickups.Length} pickups.");
@@ -138,16 +147,17 @@ public static class PickupPlaceholderBuilder {
         }
     }
 
-    private static void EnsureDefinition(Pickup pickup, GameObject prefab) {
+    private static PickupDefinition EnsureDefinition(Pickup pickup, GameObject prefab, out bool created) {
         PickupDefinition definition = pickup.ExistingDefinition != null
             ? FindDefinition(pickup.ExistingDefinition)
             : AssetDatabase.LoadAssetAtPath<PickupDefinition>($"{DataFolder}/{pickup.Name}Pickup.asset");
-        bool created = definition == null;
+        created = definition == null;
 
         if (created) {
             if (pickup.Buff == null) {
                 Debug.LogWarning($"[PickupPlaceholderBuilder] Definition '{pickup.ExistingDefinition}' not found; '{pickup.Name}' has a prefab but no definition.");
-                return;
+                created = false;
+                return null;
             }
             definition = ScriptableObject.CreateInstance<PickupDefinition>();
             AssetDatabase.CreateAsset(definition, $"{DataFolder}/{pickup.Name}Pickup.asset");
@@ -165,6 +175,39 @@ public static class PickupPlaceholderBuilder {
         }
         serialized.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(definition);
+        return definition;
+    }
+
+    // Adds newly created pickup definitions to the drop crate prefab's reward pool.
+    private static void AddToDropCrateRewards(System.Collections.Generic.List<PickupDefinition> definitions) {
+        if (AssetDatabase.LoadAssetAtPath<GameObject>(DropCratePrefabPath) == null)
+            return;
+        GameObject root = PrefabUtility.LoadPrefabContents(DropCratePrefabPath);
+        try {
+            GAUNTLET.Gameplay.Objectives.DropCrate crate = root.GetComponent<GAUNTLET.Gameplay.Objectives.DropCrate>();
+            if (crate == null)
+                return;
+            SerializedObject serialized = new SerializedObject(crate);
+            SerializedProperty pool = serialized.FindProperty("rewardPool");
+            int added = 0;
+            foreach (PickupDefinition definition in definitions) {
+                bool listed = false;
+                for (int i = 0; i < pool.arraySize && !listed; i++)
+                    listed = pool.GetArrayElementAtIndex(i).objectReferenceValue == definition;
+                if (listed)
+                    continue;
+                pool.arraySize++;
+                pool.GetArrayElementAtIndex(pool.arraySize - 1).objectReferenceValue = definition;
+                added++;
+            }
+            if (added == 0)
+                return;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            PrefabUtility.SaveAsPrefabAsset(root, DropCratePrefabPath);
+            Debug.Log($"[PickupPlaceholderBuilder] Added {added} pickup(s) to the drop crate's reward pool.");
+        } finally {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
     }
 
     private static BuffPickupEffectDefinition EnsureBuffEffect(Pickup pickup) {

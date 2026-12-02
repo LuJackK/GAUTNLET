@@ -12,7 +12,7 @@ Menus, overlays and HUD. Menus and overlays are **UI Toolkit**, styled by the **
 | `Menu/` | Scene glue for `MenuScreen`: `MenuController` (opens the main menu, runs Host / Join / Test server / Tutorial through `GameSession`) and `MapCatalog` (the hostable maps and their preview images, set in the Inspector). |
 | `Hud/` | uGUI readouts on the player: `StaminaUI`, `Speedometer` (`VelocityDisplay`), `PlayerHealthBillboard`, `DamageHeat`, `KnockbackTestPanel` (gym dev tool, OnGUI). |
 
-Assets: `Assets/UI/ArenaUI/` (kit styles, placeholder art, `ASSETS.md` for artists), `Assets/UI/Gauntlet/Gauntlet.uss` (the game's own layer, `g-` classes), `Assets/Resources/UI/GauntletTheme.tss` (the theme: Unity's defaults, the kit, then Gauntlet.uss), `Assets/Resources/UI/Art/` (the kit's frames and icons) and `Assets/Resources/UI/Sounds/` (UI sounds), both loaded by name. `Assets/Editor/UI/UITextureImportRules.cs` imports the UI textures without mipmaps or compression.
+Assets: `Assets/UI/ArenaUI/` (kit styles, placeholder art, `ASSETS.md` for artists), `Assets/UI/Gauntlet/Gauntlet.uss` (the game's own layer, `g-` classes), `Assets/Resources/UI/GauntletTheme.tss` (the theme: Unity's defaults, the kit, then Gauntlet.uss), `Assets/Resources/UI/Art/` (the kit's frames and icons) and `Assets/Resources/UI/Sounds/` (UI sounds), both loaded by name. `Assets/Editor/UI/UITextureImportRules.cs` imports the UI textures without mipmaps or compression. The menu background (`.g-backdrop`) is `UI/Art/Backgrounds/menu-backdrop.png`, a render of `Assets/Scenes/Dev/posterImage.unity` from its camera: after changing that scene, run **GAUNTLET > UI > Capture Menu Backdrop From Poster Scene** (`MenuBackdropCapture`).
 
 Images in USS use `resource("UI/Art/Icons/play")` (a path under a `Resources` folder, no extension), never `url()`: a `url()` is resolved when the sheet is imported, and on a fresh clone that can leave Unity's yellow warning placeholder in place of the image.
 
@@ -69,7 +69,6 @@ Rules:
 - `ArenaChrome.Apply` adds `.au-edge` children and focus callbacks; it is safe to call again.
 - Fonts: the kit's fonts are not in the project yet (`Assets/UI/ArenaUI/Fonts/README.txt`); Unity's default font is used until they are.
 - `KeyBindings` reserves Escape and Tab for the menus. Old key choices from the Input Manager axes (`Horizontal`, `Jump`, ...) are no longer read for the player.
-- `RoundController` still has its OnGUI line; it stands down while `MatchHud` runs (`RoundController.ReadoutDrawnByHud`).
 - `PlayerHealthBillboard.Initialize(...)` must be called by gameplay code. `StaminaUI` creates itself at startup and expects `barPrefab` with a `Fill` child or an `Image` on the root.
 
 ## Where to start

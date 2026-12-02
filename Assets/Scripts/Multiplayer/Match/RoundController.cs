@@ -36,8 +36,6 @@ namespace GAUNTLET.Networking
         private static RoundController _instance;
 
         [SerializeField] private bool logChanges = true;
-        [Tooltip("A one-line text readout of the round at the top of the screen. A stand-in until the match HUD exists.")]
-        [SerializeField] private bool showReadout = true;
 
         private readonly RoundLedger _ledger = new RoundLedger();
         // Client ids added to the ledger this match, mirrored from the lobby roster.
@@ -52,10 +50,6 @@ namespace GAUNTLET.Networking
         // Characters are being held back for a countdown.
         private bool _holding;
         private RoundStateBroadcast _state = EmptyState();
-        private GUIStyle _readoutStyle;
-
-        /// <summary>The UI's MatchHud draws <see cref="Describe"/> itself; the OnGUI line stands down.</summary>
-        public static bool ReadoutDrawnByHud { get; set; }
 
         /// <summary>The round controller, created if this process does not have one yet.</summary>
         public static RoundController Instance
@@ -554,7 +548,7 @@ namespace GAUNTLET.Networking
         }
 
         /// <summary>
-        /// One line describing the round, for the stand-in readout and logs: "Round 2 · first to 2 ·
+        /// One line describing the round, for a HUD or logs: "Round 2 · first to 2 ·
         /// fight in 3 · Ana 1, Ben 0". Empty outside a match.
         /// </summary>
         public string Describe(uint clientTick, int tickRate)
@@ -604,26 +598,6 @@ namespace GAUNTLET.Networking
             if (endTick <= now || tickRate <= 0)
                 return 0;
             return (int)Math.Ceiling((endTick - now) / (double)tickRate);
-        }
-
-        private void OnGUI()
-        {
-            if (!showReadout || ReadoutDrawnByHud || _manager == null || _state.phase == RoundPhase.None)
-                return;
-            string text = Describe(_manager.TimeManager.Tick, _manager.TimeManager.TickRate);
-            if (text.Length == 0)
-                return;
-            if (_readoutStyle == null)
-            {
-                _readoutStyle = new GUIStyle(GUI.skin.label)
-                {
-                    alignment = TextAnchor.UpperCenter,
-                    fontSize = 20,
-                    richText = false,
-                };
-                _readoutStyle.normal.textColor = Color.white;
-            }
-            GUI.Label(new Rect(0f, 8f, Screen.width, 32f), text, _readoutStyle);
         }
     }
 }

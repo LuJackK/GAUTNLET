@@ -27,7 +27,6 @@ namespace GAUNTLET.UI
         private Actions actions;
         private Button hostButton;
         private Button testServerButton;
-        private Label testServerLabel;
         private VisualElement statusRow;
         private Label status;
         private string message;
@@ -59,7 +58,6 @@ namespace GAUNTLET.UI
             var main = Ui.El("au-screen-main");
             screen.Add(main);
             main.Add(Ui.Text("GAUNTLET", "au-display-xl", "g-title"));
-            main.Add(Ui.Text("MULTIPLAYER MELEE ARENA", "au-label", "g-tagline"));
 
             var menu = Ui.El("g-menu");
             hostButton = Ui.MenuButton("Host game", "host", () => actions.host?.Invoke());
@@ -67,8 +65,6 @@ namespace GAUNTLET.UI
             menu.Add(Ui.MenuButton("Join game", "servers", () => actions.join?.Invoke()));
             testServerButton = Ui.MenuButton("Test server", "network", () => actions.joinTestServer?.Invoke());
             menu.Add(testServerButton);
-            testServerLabel = Ui.PlainText(string.Empty, "g-meta");
-            menu.Add(testServerLabel);
             menu.Add(Ui.MenuButton("Tutorial", "play", () => actions.tutorial?.Invoke()));
             menu.Add(Ui.MenuButton("Settings", "settings", () => UIRoot.Get<SettingsScreen>().Open()));
             menu.Add(Ui.MenuButton("Quit", "quit", ConfirmQuit));
@@ -90,9 +86,7 @@ namespace GAUNTLET.UI
         protected override void OnOpen()
         {
             string address = actions.testServer?.Invoke();
-            bool set = !string.IsNullOrEmpty(address);
-            testServerButton.SetEnabled(set);
-            testServerLabel.text = set ? address : "not set (NetworkManager prefab, or -testserver host:port)";
+            testServerButton.SetEnabled(!string.IsNullOrEmpty(address));
             Refresh();
         }
 

@@ -56,7 +56,7 @@ Four abilities being tried out before any is committed to. Each has a switch and
 | Ability | Input | What it does |
 |---|---|---|
 | Rocket | E or right mouse | A slow projectile along the look direction. It explodes on world geometry, on a player, or when `lifetime` ends. The blast pushes whoever fired it (`selfKnockback`, so it can be used to rocket jump) and pushes and damages other players. One in flight at a time; `gravity` above zero lobs it. |
-| Slam | R, hold and release | Charges like the punch (hover; a hop first when started on the ground), then dives forward and down at the camera pitch held inside `diveAngle`. The dive turns toward the camera at `turnRate` but stays within `redirectAngle` of the direction it started in. Landing sends out a shockwave. Shares the punch's cooldown timer. |
+| Slam | R, hold and release | Charges like the punch (hover; a hop first when started on the ground), then dives forward and down at the camera pitch held inside `diveAngle`. The dive turns toward the camera at `turnRate` but stays within `redirectAngle` of the direction it started in. Landing sends out a shockwave. Shares the punch's cooldown timer. With `requiresCharges` (on in `Player.prefab`) it needs a charge from a slam pickup (`MoveData.slamCharges`; the pickup adds one, up to 3) and starting it uses one. |
 | Charge punch | Q (changes the punch) | Lunge distance runs from `distance.x` at the shortest charge to `distance.y` at full charge. `speedShare` sets whether the difference is in speed or in duration. |
 | Jetpack | hold Space in the air | Starts once jump has stayed held for `holdDelay` after a jump, once per airtime, and lasts `duration`. While it lasts a jump press thrusts instead of air jumping; after it runs out the air jump works again. A tapped jump followed by a press is still an ordinary air jump. With `requiresFuel` (on in `Player.prefab`) it only works while the player holds `MoveData.jetpackFuel` from a jetpack pickup, and thrusting burns it. |
 
@@ -78,7 +78,7 @@ The switch is Movement Config > Combat > `mode` (`CombatConfig` in `MovementConf
 How a hit becomes a launch, all on the host:
 
 1. The attacker writes the hit's direction and a strength multiplier onto the `Hitbox` (`launchDirection`, `launchScale`) and calls `Hurtbox.TakeHit`. Melee: the attacker's look yaw, tilted up by the hitbox's `launchAngle`; the charge punch multiplies by its charge (`chargePunch.launchScale`, x at the shortest charge, y at full). Rocket and slam: away from the blast centre with their usual lift (the direction `BlastPush` gives), multiplied by the falloff share. In Knockback mode a blast does not push other players itself.
-2. `NetworkedCharacter.PlayerHurtboxComponent_OnTakeHit` runs the usual checks: friendly fire, parry, shield. A team-mate's hit, a shield or a parry stops the whole hit: no percentage, no launch.
+2. `NetworkedCharacter.PlayerHurtboxComponent_OnTakeHit` runs the usual checks: team-mate, parry, shield. A team-mate's hit, a shield or a parry stops the whole hit: no percentage, no launch.
 3. `ApplyKnockbackHitServer` adds the hit's `percent` to the target's percentage, then launches with the new value: `KnockbackMath.Launch(percent, launchBase, launchScaling, direction, weight) × launchScale`, which is `(launchBase + percent × launchScaling) / weight` m/s along the direction.
 4. A parry throws the attacker instead, through the same function: away from the player who parried, tilted up by `combat.parryReflectAngle`, times `combat.parryReflectMultiplier`.
 5. The launch goes through `SurfCharacter.ReceiveLaunch`, which ends what the player was doing and starts hitstun (see "Hitstun" below), then `ApplyKnockback` with `replaceVelocity`: it replaces the target's whole velocity rather than adding to it, so the same hit at the same percentage always sends them the same way, whether they were running into it or away. It ends a dash or slide and leaves the ground like any push. After that, ordinary movement (gravity, air drag, the speed cap, collision) carries them.
@@ -133,7 +133,7 @@ The cancel rule (`SurfCharacter.CancelForHitstun`, one function) ends whatever t
 |---|---|
 | Punch or charge punch charging (hover), or holding before the charge | Cancelled; the cooldown is refunded, as if never used |
 | Punch lunging, or in recovery | Cancelled, hitbox off; the cooldown runs |
-| Slam charging | Cancelled; refunded |
+| Slam charging | Cancelled; refunded, including its slam charge |
 | Slam diving, or in recovery | Cancelled; the slam's cooldown runs |
 | Dash, slide, mantle | End; their cooldowns keep running |
 | Jetpack | Stops for the rest of this airtime; fuel already burned stays burned |

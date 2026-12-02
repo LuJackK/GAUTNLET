@@ -328,6 +328,44 @@ namespace Fragsurf.ReplayHarness {
         }
 
         [Test]
+        public void Slam_WithRequiresChargesNeedsAPickupChargeAndUsesOne() {
+            SurfCharacter character = CreateCharacter(out _);
+            SlamConfig slam = character.movementConfig.experimental.slam;
+            slam.enabled = true;
+            slam.requiresCharges = true;
+            slam.cooldown = 0f;
+
+            Step(character, InputFrame.BTN_SLAM, InputFrame.BTN_SLAM);
+            Assert.AreEqual(MoveType.Walk, character.moveData.moveType, "no charge, no slam");
+            Step(character, 0);
+
+            PickupBuffs.Grant(character.moveData, PickupBuffKind.Slam, 0f, 1f, PickupBuffStacking.Add, 3f);
+            PickupBuffs.Grant(character.moveData, PickupBuffKind.Slam, 0f, 1f, PickupBuffStacking.Add, 3f);
+            Assert.AreEqual(2, character.moveData.slamCharges, "charges stack");
+
+            Step(character, InputFrame.BTN_SLAM, InputFrame.BTN_SLAM);
+            Assert.AreEqual(MoveData.MeleeKind.Slam, character.moveData.meleeKind);
+            Assert.AreEqual(MoveType.HeavyMelee, character.moveData.moveType);
+            Assert.AreEqual(1, character.moveData.slamCharges, "starting a slam uses one charge");
+
+            // Cancelled by a launch while still charging: the charge comes back.
+            character.movementConfig.combat.mode = CombatMode.Knockback;
+            character.ReceiveLaunch(Vector3.up * 20f, Dt);
+            Assert.AreEqual(MoveType.Walk, character.moveData.moveType);
+            Assert.AreEqual(2, character.moveData.slamCharges);
+        }
+
+        [Test]
+        public void Slam_ChargesAreCappedByThePickup() {
+            MoveData s = new MoveData();
+            for (int i = 0; i < 5; i++)
+                PickupBuffs.Grant(s, PickupBuffKind.Slam, 0f, 1f, PickupBuffStacking.Add, 3f);
+            Assert.AreEqual(3, s.slamCharges);
+            PickupBuffs.Clear(s);
+            Assert.AreEqual(0, s.slamCharges);
+        }
+
+        [Test]
         public void Slam_OffByDefault() {
             SurfCharacter character = CreateCharacter(out _);
             Step(character, InputFrame.BTN_SLAM, InputFrame.BTN_SLAM);

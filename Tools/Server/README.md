@@ -161,7 +161,7 @@ If a tester sees "The server runs build X, you have Y", their itch app has not u
 1. Deploy (`release.sh`, or `deploy.sh` plus `publish-client.sh`) and start a lobby-mode instance as above. Check `journalctl -u gauntlet@7771 -n 20` shows `mode=lobby` and the build you deployed.
 2. Every tester updates through the itch app, starts the game and joins the lobby server (`-testserver <your-vps-host>:7771`, or the address in the Join screen), with the password if there is one.
 3. Each tester checks they arrive in the hub with a character, can move and fight, and sees everyone in the Tab overlay. The first to join is marked (owner).
-4. The owner changes a rule (teams 2, friendly fire, map) in the Tab overlay; the others see it change and cannot change it themselves (their buttons are greyed out). Everyone can switch team.
+4. The owner changes a rule (teams 2, map) in the Tab overlay; the others see it change and cannot change it themselves (their buttons are greyed out). Everyone can switch team.
 5. The owner presses **Start match**: everyone loads the map and respawns there. Then **Return to lobby** (Escape menu, or Tab): everyone is back in the hub.
 6. The owner leaves (Escape, Main Menu). The next player by join order becomes owner (their Tab overlay now has the rules and Start match). The owner kicks someone: that player is back at the main menu with "You were removed from the lobby by ...".
 7. Afterwards: `journalctl -u gauntlet@7771 --since -1h -o cat | grep -E '\[Lobby\]|\[Auth\]|Spawned client'` should show every join, the owner changes, the match start and the return, and no `Ignored ...` lines unless someone tried.

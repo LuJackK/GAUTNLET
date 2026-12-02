@@ -9269,6 +9269,7 @@ MonoBehaviour:
         launchScaling: 0.15
       slam:
         enabled: 1
+        requiresCharges: 1
         minCharge: 0.15
         chargeTime: 0.8
         groundHopSpeed: 9

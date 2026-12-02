@@ -308,7 +308,7 @@ namespace GAUNTLET.Networking
 
         ///// Appearance /////
 
-        // A team or palette change in the lobby reaches characters that already exist.
+        // A team change in the lobby reaches characters that already exist.
         private void OnLobbyChanged()
         {
             if (networkManager == null || !networkManager.IsServerStarted || !_lobby.CharactersMaySpawn)
@@ -328,7 +328,7 @@ namespace GAUNTLET.Networking
         private void ApplyAppearance(NetworkedCharacter character, LobbyPlayer player)
         {
             LobbySettings settings = _lobby.Settings;
-            character.SetAppearanceServer(player.team, settings.palette, LobbyRules.ColorIndex(player, settings.teamCount));
+            character.SetAppearanceServer(player.team, PlayerMaterialManager.DefaultPalette, LobbyRules.ColorIndex(player, settings.teamCount));
         }
 
         ///// Spawn points /////

@@ -96,7 +96,7 @@ A pickup prefab needs `PickupWorldItem`, a `NetworkObject`, and a model. It has 
 
 ## Drop crates (prototype)
 
-`Gameplay/Objectives/`: a first pass at the drop crate and the punchable objective with the parry rule (`docs/GAME_DIRECTION.md`, "On-stage objectives and power-ups"), to try the feel. Tuning is on `Assets/Prefabs/Objectives/DropCrate.prefab`.
+`Gameplay/Objectives/`: a first pass at the drop crate and the punchable objective with the parry rule (`docs/GAME_DIRECTION.md`, "On-stage objectives and power-ups"), to try the feel. Tuning is on `Assets/Prefabs/Objectives/DropCrate.prefab`, built by **GAUNTLET > Objectives > Build Drop Crate Prefab** from the model in `Assets/Art/Models/Objectives/` (a placeholder; the crate's size follows the model's proportions).
 
 - `DropCrateDirector` (one per map) drops a crate every 10 to 16 s at a random spot in its box, onto the highest flat surface there, at most one at a time. Its context menu has **Drop Now** while playing. **GAUNTLET > Objectives > Add Drop Crate Zone To Open Scene** adds one fitted to the level; the gym has one.
 - `DropCrate`: a red marker on the ground fills up for 2 s while the crate hangs 18 m above, then it falls (0.45 s). Anyone under it when it lands, and still under it 0.1 s later (`landingGraceSeconds`), is thrown outward (`NetworkedCharacter.WorldHitServer`: Knockback mode adds 18% and launches through `LaunchServer`; Health mode takes 2 health and launches as at 0%; a shield absorbs it, a parry does not).

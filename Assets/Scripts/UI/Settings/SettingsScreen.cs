@@ -165,21 +165,21 @@ namespace GAUNTLET.UI
                     lobby.SetLocalName(evt.newValue);
                 nameField.SetValueWithoutNotify(Lobby.LocalPlayerName);
             });
-            page.Add(Ui.SettingRow("Name", "What other players see above your character and in the lobby.", nameField));
+            page.Add(Ui.SettingRow("Name", null, nameField));
 
             page.Add(Ui.SettingGroup("Aim"));
-            page.Add(Ui.SettingRow("Mouse sensitivity", "Multiplies the game's tuned sensitivity. 1.00 is the default.",
+            page.Add(Ui.SettingRow("Mouse sensitivity", null,
                 Ui.Slider(0.1f, 4f, GameSettings.MouseSensitivity, v => GameSettings.MouseSensitivity = v, v => $"{v:0.00}x", out sensitivity),
                 () => { GameSettings.MouseSensitivity = GameSettings.DefaultMouseSensitivity; RefreshAll(); }));
             invertLook = Ui.Switch(GameSettings.InvertLook, v => GameSettings.InvertLook = v);
-            page.Add(Ui.SettingRow("Invert look", "Move the mouse down to look up.", invertLook,
+            page.Add(Ui.SettingRow("Invert look", null, invertLook,
                 () => { GameSettings.InvertLook = false; RefreshAll(); }));
 
             page.Add(Ui.SettingGroup("Camera"));
             VisualElement fov = Ui.Slider(GameSettings.MinFieldOfView, GameSettings.MaxFieldOfView, GameSettings.AuthoredFieldOfView,
                 v => GameSettings.FieldOfView = v, v => $"{v:0}°", out fieldOfView);
             fieldOfViewReadout = fov.Q<Label>(className: "g-readout");
-            page.Add(Ui.SettingRow("Field of view", "Vertical, in degrees. The view still widens with speed on top of it.", fov,
+            page.Add(Ui.SettingRow("Field of view", null, fov,
                 () => { GameSettings.FieldOfView = 0f; RefreshAll(); }));
             return page;
         }
@@ -226,8 +226,8 @@ namespace GAUNTLET.UI
             }
 
             page.Add(Ui.SettingGroup("Menus"));
-            page.Add(Ui.SettingRow("Pause menu", "Fixed.", Ui.Text("ESC", "au-key")));
-            page.Add(Ui.SettingRow("Lobby, players and rules", "Fixed.", Ui.Text("TAB", "au-key")));
+            page.Add(Ui.SettingRow("Pause menu", null, Ui.Text("ESC", "au-key")));
+            page.Add(Ui.SettingRow("Lobby, players and rules", null, Ui.Text("TAB", "au-key")));
             return page;
         }
 
@@ -289,7 +289,7 @@ namespace GAUNTLET.UI
             foreach (var m in DisplayModes)
                 modeLabels.Add(m.label);
             displayMode = Ui.Selector(modeLabels, 0, i => Screen.fullScreenMode = DisplayModes[i].mode);
-            page.Add(Ui.SettingRow("Display mode", "Borderless is a window the size of the screen; fullscreen takes the display over.", displayMode));
+            page.Add(Ui.SettingRow("Display mode", null, displayMode));
 
             resolution = Ui.Selector(new[] { "—" }, 0, i =>
             {
@@ -300,19 +300,19 @@ namespace GAUNTLET.UI
 
             page.Add(Ui.SettingGroup("Performance"));
             vsync = Ui.Switch(GameSettings.VSync, v => { GameSettings.VSync = v; RefreshAll(); });
-            page.Add(Ui.SettingRow("V-sync", "Waits for the display before each frame: no tearing, a little more latency.", vsync));
+            page.Add(Ui.SettingRow("V-sync", null, vsync));
 
             var limits = new List<string>();
             foreach (int limit in GameSettings.FrameLimits)
                 limits.Add(limit == 0 ? "NONE" : limit.ToString());
             frameLimit = Ui.Selector(limits, 0, i => GameSettings.FrameLimit = GameSettings.FrameLimits[i]);
-            page.Add(Ui.SettingRow("Frame limit", "Only without v-sync.", frameLimit));
+            page.Add(Ui.SettingRow("Frame limit", null, frameLimit));
 
             var levels = new List<string>();
             foreach (string level in QualitySettings.names)
                 levels.Add(level.ToUpperInvariant());
             quality = Ui.Selector(levels, QualitySettings.GetQualityLevel(), i => GameSettings.QualityLevel = i);
-            page.Add(Ui.SettingRow("Quality", "Shadows, anti-aliasing and effects (Project Settings > Quality).", quality));
+            page.Add(Ui.SettingRow("Quality", null, quality));
             return page;
         }
 
@@ -357,16 +357,16 @@ namespace GAUNTLET.UI
         {
             ScrollView page = Page();
             page.Add(Ui.SettingGroup("Volume"));
-            page.Add(Ui.SettingRow("Master", "Everything the game plays.",
+            page.Add(Ui.SettingRow("Master", null,
                 Ui.Slider(0f, 1f, GameSettings.MasterVolume, v => GameSettings.MasterVolume = v, Percent, out master),
                 () => { GameSettings.MasterVolume = GameSettings.DefaultVolume; RefreshAll(); }));
             page.Add(Ui.SettingRow("Music", null,
                 Ui.Slider(0f, 1f, GameSettings.MusicVolume, v => GameSettings.MusicVolume = v, Percent, out music),
                 () => { GameSettings.MusicVolume = GameSettings.DefaultMusicVolume; RefreshAll(); }));
-            page.Add(Ui.SettingRow("Effects", "Hits, movement, abilities.",
+            page.Add(Ui.SettingRow("Effects", null,
                 Ui.Slider(0f, 1f, GameSettings.EffectsVolume, v => GameSettings.EffectsVolume = v, Percent, out effects),
                 () => { GameSettings.EffectsVolume = GameSettings.DefaultVolume; RefreshAll(); }));
-            page.Add(Ui.SettingRow("Interface", "Menu clicks and ticks.",
+            page.Add(Ui.SettingRow("Interface", null,
                 Ui.Slider(0f, 1f, GameSettings.InterfaceVolume, v => GameSettings.InterfaceVolume = v, Percent, out interfaceSounds),
                 () => { GameSettings.InterfaceVolume = GameSettings.DefaultInterfaceVolume; RefreshAll(); }));
             return page;

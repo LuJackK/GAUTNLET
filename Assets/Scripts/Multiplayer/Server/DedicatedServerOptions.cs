@@ -28,8 +28,6 @@ namespace GAUNTLET.Networking
         public string Name = DefaultName;
         /// <summary>0 is a free-for-all; 2 to <see cref="LobbyRules.MaxTeams"/> is teams.</summary>
         public int Teams;
-        public bool FriendlyFire;
-        public int Palette;
         /// <summary>
         /// Answer LAN searches. Off by default, so a rented server does not answer broadcasts on
         /// its network; on with -lan. -nodiscovery is still accepted and wins over -lan.
@@ -62,8 +60,6 @@ namespace GAUNTLET.Networking
                 mapPool = MapPool,
                 maxPlayers = MaxPlayers ?? LobbyRules.DefaultMaxPlayers,
                 teamCount = Teams,
-                friendlyFire = FriendlyFire,
-                palette = Palette,
                 stocks = Stocks,
                 rounds = Rounds,
                 roundWinRule = WinRule,
@@ -96,9 +92,6 @@ namespace GAUNTLET.Networking
                     case "-server":
                         options.Enabled = true;
                         continue;
-                    case "-friendlyfire":
-                        options.FriendlyFire = true;
-                        continue;
                     case "-nodiscovery":
                         noDiscovery = true;
                         continue;
@@ -120,7 +113,6 @@ namespace GAUNTLET.Networking
                     case "-maxplayers":
                     case "-name":
                     case "-teams":
-                    case "-palette":
                     case "-password":
                     case "-stocks":
                     case "-rounds":
@@ -198,12 +190,6 @@ namespace GAUNTLET.Networking
                         else
                             options.Error = $"{args[i - 1]} '{value}' is not a number from 1 to {RoundSettings.MaxRounds}.";
                         roundsFlag = flag;
-                        break;
-                    case "-palette":
-                        if (int.TryParse(value, out int palette) && palette >= 0)
-                            options.Palette = palette;
-                        else
-                            options.Error = $"-palette '{value}' is not a palette index (0 or more).";
                         break;
                 }
             }

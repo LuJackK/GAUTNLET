@@ -10,7 +10,9 @@ using UnityEngine.UIElements;
 namespace GAUNTLET.UI
 {
     /// <summary>
-    /// The lobby overlay: the roster, the teams and the rules. It decides itself when to show
+    /// The lobby overlay: the roster, the teams and the rules; during a match, the scoreboard
+    /// (teams, stocks, round wins and ping, no rules: they are fixed once the match starts).
+    /// It decides itself when to show
     /// (<see cref="Poll"/>, every frame):
     /// <list type="bullet">
     /// <item>while connecting: a "Connecting" card with Cancel;</item>
@@ -42,18 +44,17 @@ namespace GAUNTLET.UI
         private VisualElement lobbyCard;
         private Label title;
         private Label phaseTag;
-        private Label subtitle;
         private Label rosterCount;
+        private VisualElement scoreHead;
+        private Label winsHead;
         private ScrollView roster;
+        private VisualElement side;
         private TextField nameField;
         private VisualElement teamRow;
         private Button switchTeamButton;
         private ArenaSelector mapSelector;
         private ArenaSelector maxPlayersSelector;
         private ArenaSelector teamsSelector;
-        private ArenaSwitch friendlyFireSwitch;
-        private ArenaSelector paletteSelector;
-        private Label rulesNote;
         private VisualElement accessGroup;
         private TextField passwordField;
         private Label status;
@@ -64,6 +65,8 @@ namespace GAUNTLET.UI
 
         private readonly List<MapChoice> mapChoices = new List<MapChoice>();
         private readonly List<int> maxPlayerChoices = new List<int>();
+        private readonly List<LobbyPlayer> sorted = new List<LobbyPlayer>();
+        private bool matchHooked;
 
         public override bool ClosesOnMenuReturn => false;
 
@@ -102,6 +105,15 @@ namespace GAUNTLET.UI
                     return;
                 lobby.Changed += () => dirty = true;
                 dirty = true;
+            }
+            // Created with the NetworkManager, after the lobby.
+            if (!matchHooked && MatchState.TryGetInstance(out MatchState match) &&
+                RoundController.TryGetInstance(out RoundController rounds) && PlayerPings.TryGetInstance(out PlayerPings pings))
+            {
+                matchHooked = true;
+                match.Changed += () => dirty = true;
+                rounds.Changed += () => dirty = true;
+                pings.Changed += () => dirty = true;
             }
 
             // A new phase or scene starts with the overlay closed.
@@ -229,8 +241,6 @@ namespace GAUNTLET.UI
             closeButton.style.marginBottom = 6;
             top.Add(closeButton);
             lobbyCard.Add(top);
-            subtitle = Ui.PlainText(string.Empty, "g-lobby-sub");
-            lobbyCard.Add(subtitle);
 
             var body = Ui.El("g-lobby-body");
             lobbyCard.Add(body);
@@ -244,13 +254,21 @@ namespace GAUNTLET.UI
             rosterCount = Ui.Text(string.Empty, "au-label", "au-roster-count");
             rosterHead.Add(rosterCount);
             rosterColumn.Add(rosterHead);
+            // Column heads, during a match only.
+            scoreHead = Ui.El("g-score-head");
+            scoreHead.Add(Ui.Text("PLAYER", "au-label", "g-col-name"));
+            scoreHead.Add(Ui.Text("STOCKS", "au-label", "g-col-stocks"));
+            winsHead = Ui.Text("WINS", "au-label", "g-col-wins");
+            scoreHead.Add(winsHead);
+            scoreHead.Add(Ui.Text("PING", "au-label", "g-col-ping"));
+            rosterColumn.Add(scoreHead);
             roster = new ScrollView(ScrollViewMode.Vertical);
             roster.AddToClassList("g-roster-list");
             rosterColumn.Add(roster);
             body.Add(rosterColumn);
 
             // Right: you, the rules, access.
-            var side = new ScrollView(ScrollViewMode.Vertical);
+            side = new ScrollView(ScrollViewMode.Vertical);
             side.AddToClassList("g-side");
             body.Add(side);
 
@@ -270,10 +288,6 @@ namespace GAUNTLET.UI
             side.Add(teamRow);
 
             side.Add(Ui.SettingGroup("Rules"));
-            rulesNote = Ui.Text(string.Empty, "au-caption");
-            rulesNote.style.marginLeft = 12;
-            rulesNote.style.marginBottom = 4;
-            side.Add(rulesNote);
             mapSelector = Ui.Selector(new[] { "—" }, 0, SelectMap);
             side.Add(Ui.SettingRow("Map", null, mapSelector));
             maxPlayersSelector = Ui.Selector(new[] { "—" }, 0, SelectMaxPlayers);
@@ -283,10 +297,6 @@ namespace GAUNTLET.UI
                 teamChoices.Add($"{t} TEAMS");
             teamsSelector = Ui.Selector(teamChoices, 0, SelectTeams);
             side.Add(Ui.SettingRow("Teams", null, teamsSelector));
-            friendlyFireSwitch = Ui.Switch(false, SetFriendlyFire);
-            side.Add(Ui.SettingRow("Friendly fire", null, friendlyFireSwitch));
-            paletteSelector = Ui.Selector(new[] { "—" }, 0, SelectPalette);
-            side.Add(Ui.SettingRow("Colours", null, paletteSelector));
 
             accessGroup = Ui.El();
             accessGroup.Add(Ui.SettingGroup("Access"));
@@ -339,15 +349,13 @@ namespace GAUNTLET.UI
             bool teams = LobbyRules.TeamsEnabled(settings.teamCount);
             bool canToggle = CanToggleIn(lobby);
 
-            title.text = settings.name;
-            phaseTag.text = lobby.Phase == LobbyPhase.Loading ? "LOADING" : inMatch ? "MATCH IN PROGRESS" : "LOBBY";
-            // The map being played once the server has picked it, the lobby's choice until then.
-            string mapText = string.IsNullOrEmpty(lobby.CurrentMap)
-                ? LobbyRules.MapLabel(settings)
-                : settings.mapMode == MapMode.Specific ? lobby.CurrentMap : $"{lobby.CurrentMap} (random pick)";
-            subtitle.text = $"{mapText}   ·   {lobby.Players.Count} / {settings.maxPlayers} players   ·   " +
-                            (teams ? $"{settings.teamCount} teams" : "Free-for-all") +
-                            (settings.friendlyFire && teams ? "   ·   friendly fire" : string.Empty);
+            title.text = inMatch && !string.IsNullOrEmpty(lobby.CurrentMap) ? lobby.CurrentMap.ToUpperInvariant() : settings.name;
+            phaseTag.text = lobby.Phase == LobbyPhase.Loading ? "LOADING" : inMatch ? RoundLabel() : "LOBBY";
+            Ui.Show(phaseTag, phaseTag.text.Length > 0);
+            // In a match the rules are fixed: the overlay is the scoreboard, without them.
+            Ui.Show(side, !inMatch);
+            Ui.Show(scoreHead, inMatch);
+            Ui.Show(winsHead, inMatch && !teams);
 
             Ui.Show(startButton, lobbyPhase && owner);
             startButton.SetEnabled(editable);
@@ -355,22 +363,12 @@ namespace GAUNTLET.UI
             Ui.Show(closeButton, canToggle);
 
             // Rules: the owner's to change, everyone sees them.
-            rulesNote.text = owner
-                ? (editable ? "You run this lobby." : "Rules are fixed once the match starts.")
-                : "The lobby owner sets these.";
             RefreshMapChoices(settings);
             mapSelector.SetEnabled(editable && mapChoices.Count > 1);
             RefreshMaxPlayers(settings);
             maxPlayersSelector.SetEnabled(editable);
             teamsSelector.SetValueWithoutNotify(teams ? settings.teamCount - 1 : 0);
             teamsSelector.SetEnabled(editable);
-            friendlyFireSwitch.SetValueWithoutNotify(settings.friendlyFire);
-            friendlyFireSwitch.SetEnabled(editable && teams);
-            var palettes = new List<string>();
-            for (int i = 0; i < Mathf.Max(1, PlayerMaterialManager.PaletteCount); i++)
-                palettes.Add(PlayerMaterialManager.PaletteName(i).ToUpperInvariant());
-            paletteSelector.SetChoices(palettes, settings.palette);
-            paletteSelector.SetEnabled(editable);
 
             Ui.Show(teamRow, teams);
             switchTeamButton.SetEnabled(lobby.Phase == LobbyPhase.Lobby);
@@ -390,34 +388,150 @@ namespace GAUNTLET.UI
                 status.text = string.IsNullOrEmpty(lobby.CurrentMap) ? "Loading…" : $"Loading {lobby.CurrentMap}…";
             else if (lobby.Phase == LobbyPhase.Lobby && lobby.HubEnabled && !lobby.InHub)
                 status.text = "Loading the lobby…";
-            else if (inMatch)
-                status.text = owner && lobby.HubEnabled
-                    ? "Match in progress. Return to lobby brings everyone back to the hub."
-                    : "Match in progress.";
-            else if (owner)
-                status.text = "Set the rules, pick the map and start when everyone is here.";
+            else if (inMatch || owner)
+                status.text = string.Empty;
             else
                 status.text = ownerName != null ? $"Waiting for {ownerName} to start the match." : "Waiting for the match to start.";
+            Ui.Show(status, status.text.Length > 0);
 
-            RebuildRoster(settings, owner);
+            RebuildRoster(settings, owner, inMatch);
             Ui.Chrome(Root);
         }
 
-        private void RebuildRoster(LobbySettings settings, bool owner)
+        private void RebuildRoster(LobbySettings settings, bool owner, bool inMatch)
         {
             roster.Clear();
             int count = lobby.Players.Count;
             rosterCount.text = $"{count} / {settings.maxPlayers}";
             int localId = lobby.LocalClientId;
             bool teams = LobbyRules.TeamsEnabled(settings.teamCount);
+            MatchState match = null;
+            bool scoring = inMatch && MatchState.TryGetInstance(out match) && match.Active;
+            RoundController.TryGetInstance(out RoundController rounds);
+            PlayerPings.TryGetInstance(out PlayerPings pings);
+
+            sorted.Clear();
             for (int i = 0; i < count; i++)
+                sorted.Add(lobby.Players[i]);
+            sorted.Sort((a, b) =>
             {
-                LobbyPlayer player = lobby.Players[i];
-                PlayerMaterialManager.TryGetColor(settings.palette, LobbyRules.ColorIndex(player, settings.teamCount), out Color color);
+                if (teams && a.team != b.team)
+                    return (a.team < 0 ? int.MaxValue : a.team).CompareTo(b.team < 0 ? int.MaxValue : b.team);
+                if (scoring)
+                {
+                    int byStanding = Standing(match, b.clientId).CompareTo(Standing(match, a.clientId));
+                    if (byStanding != 0)
+                        return byStanding;
+                }
+                return a.slot.CompareTo(b.slot);
+            });
+
+            int lastTeam = int.MinValue;
+            foreach (LobbyPlayer player in sorted)
+            {
+                PlayerMaterialManager.TryGetColor(PlayerMaterialManager.DefaultPalette, LobbyRules.ColorIndex(player, settings.teamCount), out Color color);
+                if (inMatch && teams && player.team != lastTeam)
+                {
+                    lastTeam = player.team;
+                    roster.Add(TeamHeader(player.team, color, Wins(rounds, player.team)));
+                }
                 bool isLocal = player.clientId == localId;
                 bool canKick = owner && !isLocal && !player.isHost;
-                roster.Add(RosterRow(player, color, isLocal, teams, canKick));
+                VisualElement row = RosterRow(player, color, isLocal, teams && !inMatch, canKick && !inMatch);
+                if (inMatch)
+                    AddScoreColumns(row, player, color, scoring ? match : null, teams ? -1 : Wins(rounds, player.clientId));
+                AddPing(row, pings, player.clientId);
+                roster.Add(row);
             }
+        }
+
+        // Higher is better: still in with more stocks, then out later.
+        private static int Standing(MatchState match, int clientId)
+        {
+            if (!match.TryGetPlayer(clientId, out MatchPlayer p) || p.spectator)
+                return int.MinValue;
+            return p.Alive ? 1000 + p.stocks : p.eliminationOrder;
+        }
+
+        private static int Wins(RoundController rounds, int side)
+        {
+            RoundScore[] scores = rounds != null ? rounds.State.scores : null;
+            if (scores != null)
+                foreach (RoundScore score in scores)
+                    if (score.side == side)
+                        return score.wins;
+            return 0;
+        }
+
+        private string RoundLabel()
+        {
+            if (!RoundController.TryGetInstance(out RoundController rounds) || rounds.State.phase == RoundPhase.None || rounds.State.round <= 0)
+                return string.Empty;
+            RoundStateBroadcast state = rounds.State;
+            string rule = state.settings.winRule == RoundWinRule.BestOf ? $"BEST OF {state.settings.rounds}" : $"FIRST TO {state.settings.rounds}";
+            return $"ROUND {state.round} · {rule}";
+        }
+
+        private static VisualElement TeamHeader(int team, Color color, int wins)
+        {
+            var head = Ui.El("g-team-head");
+            var stripe = Ui.El("g-team-head-stripe");
+            stripe.style.backgroundColor = color;
+            head.Add(stripe);
+            Label name = Ui.Text(LobbyRules.TeamLabel(team).ToUpperInvariant(), "g-team-head-name");
+            name.style.color = color;
+            head.Add(name);
+            head.Add(Ui.El("au-spacer"));
+            head.Add(Ui.Text(wins == 1 ? "1 WIN" : $"{wins} WINS", "g-team-head-wins"));
+            return head;
+        }
+
+        private static void AddScoreColumns(VisualElement row, LobbyPlayer player, Color color, MatchState match, int wins)
+        {
+            var stocks = Ui.El("g-col-stocks", "g-stocks");
+            if (match != null && match.TryGetPlayer(player.clientId, out MatchPlayer standing))
+            {
+                if (standing.spectator)
+                    stocks.Add(Ui.Text("WATCHING", "g-tag"));
+                else if (!standing.Alive)
+                {
+                    row.AddToClassList("is-out");
+                    stocks.Add(Ui.Text("OUT", "g-tag"));
+                }
+                else
+                {
+                    int total = Mathf.Max(standing.stocks, match.RoundStartingStocks);
+                    for (int i = 0; i < total; i++)
+                    {
+                        var pip = Ui.El("g-stock");
+                        if (i < standing.stocks)
+                            pip.style.backgroundColor = color;
+                        else
+                            pip.AddToClassList("is-lost");
+                        stocks.Add(pip);
+                    }
+                }
+            }
+            row.Add(stocks);
+            if (wins >= 0)
+                row.Add(Ui.Text(wins.ToString(), "g-col-wins", "g-wins"));
+        }
+
+        private static void AddPing(VisualElement row, PlayerPings pings, int clientId)
+        {
+            var ping = Ui.El("au-ping", "g-col-ping");
+            if (pings != null && pings.TryGetPing(clientId, out int ms))
+            {
+                string level = ms < 80 ? "good" : ms < 150 ? "mid" : "bad";
+                ping.AddToClassList(level);
+                ping.Add(Ui.Icon("ping-" + level, "au-icon-sm"));
+                ping.Add(Ui.Text($"{ms} ms", "au-ping-label"));
+            }
+            else
+            {
+                ping.Add(Ui.Text("—", "au-ping-label"));
+            }
+            row.Add(ping);
         }
 
         private VisualElement RosterRow(LobbyPlayer player, Color color, bool isLocal, bool teams, bool canKick)
@@ -435,14 +549,14 @@ namespace GAUNTLET.UI
             avatar.Add(initials);
             row.Add(avatar);
 
-            var who = Ui.El("au-slot-who");
-            who.Add(Ui.PlainText(player.name, "au-pname"));
+            var who = Ui.El("au-slot-who", "g-col-name");
             if (player.isOwner)
-                who.Add(Ui.Text("OWNER", "g-tag", "g-tag-gold"));
-            if (player.isHost)
-                who.Add(Ui.Text("HOST", "g-tag"));
-            if (isLocal)
-                who.Add(Ui.Text("YOU", "g-tag", "g-tag-accent"));
+            {
+                VisualElement crown = Ui.Icon("crown", "au-icon-sm", "au-icon-gold", "g-crown");
+                crown.tooltip = "Lobby owner";
+                who.Add(crown);
+            }
+            who.Add(Ui.PlainText(player.name, "au-pname"));
             row.Add(who);
 
             if (teams)
@@ -552,20 +666,6 @@ namespace GAUNTLET.UI
             lobby.RequestSettings(settings);
         }
 
-        private void SetFriendlyFire(bool on)
-        {
-            LobbySettings settings = lobby.Settings;
-            settings.friendlyFire = on;
-            lobby.RequestSettings(settings);
-        }
-
-        private void SelectPalette(int index)
-        {
-            LobbySettings settings = lobby.Settings;
-            settings.palette = index;
-            lobby.RequestSettings(settings);
-        }
-
         ///// Buttons /////
 
         private void SwitchTeam()
@@ -591,7 +691,12 @@ namespace GAUNTLET.UI
 
         private void ConfirmLeave()
         {
-            if (lobby.IsServer)
+            bool inMatch = lobby.Phase == LobbyPhase.InMatch;
+            if (inMatch && lobby.IsServer)
+                UIDialog.Confirm("Leave and end the match?", "You are hosting: everyone in it is disconnected.", "Leave", Leave, danger: true, icon: "leave");
+            else if (inMatch)
+                UIDialog.Confirm("Leave the match?", "You go back to the main menu. Leaving counts as being eliminated.", "Leave", Leave, danger: true, icon: "leave");
+            else if (lobby.IsServer)
                 UIDialog.Confirm("Leave and end the lobby?", "You are hosting: everyone in it is disconnected.", "Leave", Leave, danger: true, icon: "leave");
             else
                 UIDialog.Confirm("Leave the lobby?", "You go back to the main menu.", "Leave", Leave, danger: true, icon: "leave");

@@ -27,7 +27,9 @@ public static class DropCratePrototypeBuilder {
 
         EnsureFolder(PrefabFolder);
         EnsureFolder(MaterialFolder);
-        Material crateMaterial = EnsureMaterial("M_DropCrate", new Color(0.85f, 0.55f, 0.2f), lit: true);
+        Mesh crateMesh = LoadCrateMesh();
+        Texture2D crateTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(CrateTexturePath);
+        Material crateMaterial = EnsureMaterial("M_DropCrate", crateMesh != null ? Color.white : new Color(0.85f, 0.55f, 0.2f), lit: true, crateTexture);
         Material ringMaterial = EnsureMaterial("M_DropCrate_Marker", new Color(0.55f, 0.08f, 0.08f), lit: false);
         Material fillMaterial = EnsureMaterial("M_DropCrate_MarkerFill", new Color(1f, 0.2f, 0.1f), lit: false);
 
@@ -37,7 +39,26 @@ public static class DropCratePrototypeBuilder {
             root.AddComponent<BoxCollider>().isTrigger = true;
             DropCrate crate = root.AddComponent<DropCrate>();
 
-            GameObject visual = Primitive(PrimitiveType.Cube, "Visual", root.transform, crateMaterial);
+            // DropCrate scales and places Visual as a unit cube centred on its pivot. The model is a
+            // child fitted into that cube, and the crate's size takes the model's proportions.
+            GameObject visual;
+            Vector3? modelSize = null;
+            if (crateMesh != null) {
+                visual = new GameObject("Visual");
+                visual.transform.SetParent(root.transform, false);
+                GameObject model = new GameObject("Model");
+                model.transform.SetParent(visual.transform, false);
+                model.AddComponent<MeshFilter>().sharedMesh = crateMesh;
+                model.AddComponent<MeshRenderer>().sharedMaterial = crateMaterial;
+                Bounds bounds = crateMesh.bounds;
+                Vector3 fit = new Vector3(1f / bounds.size.x, 1f / bounds.size.y, 1f / bounds.size.z);
+                model.transform.localScale = fit;
+                model.transform.localPosition = -Vector3.Scale(bounds.center, fit);
+                modelSize = bounds.size * (crate.Size.y / bounds.size.y);
+            } else {
+                Debug.LogWarning($"[DropCratePrototypeBuilder] No mesh at {CrateModelPath}; using a cube.");
+                visual = Primitive(PrimitiveType.Cube, "Visual", root.transform, crateMaterial);
+            }
 
             Transform indicator = new GameObject("Indicator").transform;
             indicator.SetParent(root.transform, false);
@@ -51,15 +72,17 @@ public static class DropCratePrototypeBuilder {
             fillDisc.transform.localPosition = new Vector3(0f, 0.035f, 0f);
             fillDisc.transform.localScale = new Vector3(1f, 0.01f, 1f);
 
+            Vector3 crateSize = modelSize ?? crate.Size;
             GameObject solid = new GameObject("Solid");
             solid.transform.SetParent(root.transform, false);
             solid.layer = LayerMask.NameToLayer("Default");
             BoxCollider solidBox = solid.AddComponent<BoxCollider>();
-            solidBox.size = crate.Size;
-            solidBox.center = new Vector3(0f, crate.Size.y * 0.5f, 0f);
+            solidBox.size = crateSize;
+            solidBox.center = new Vector3(0f, crateSize.y * 0.5f, 0f);
             solidBox.enabled = false;
 
             SerializedObject serialized = new SerializedObject(crate);
+            serialized.FindProperty("size").vector3Value = crateSize;
             serialized.FindProperty("visual").objectReferenceValue = visual.transform;
             serialized.FindProperty("indicator").objectReferenceValue = indicator;
             serialized.FindProperty("indicatorFill").objectReferenceValue = fill;
@@ -149,7 +172,25 @@ public static class DropCratePrototypeBuilder {
         return go;
     }
 
-    private static Material EnsureMaterial(string name, Color color, bool lit) {
+    // The crate's model (OBJ) and texture. Materials are not imported from the model; the builder
+    // makes M_DropCrate with the texture instead.
+    private const string CrateModelPath = "Assets/Art/Models/Objectives/MetalCrate.obj";
+    private const string CrateTexturePath = "Assets/Art/Models/Objectives/MetalCrate_Albedo.png";
+
+    private static Mesh LoadCrateMesh() {
+        if (AssetImporter.GetAtPath(CrateModelPath) is ModelImporter importer
+            && importer.materialImportMode != ModelImporterMaterialImportMode.None) {
+            importer.materialImportMode = ModelImporterMaterialImportMode.None;
+            importer.SaveAndReimport();
+        }
+        foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetsAtPath(CrateModelPath)) {
+            if (asset is Mesh mesh)
+                return mesh;
+        }
+        return null;
+    }
+
+    private static Material EnsureMaterial(string name, Color color, bool lit, Texture2D texture = null) {
         string path = $"{MaterialFolder}/{name}.mat";
         Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (material != null)
@@ -159,6 +200,10 @@ public static class DropCratePrototypeBuilder {
             ? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard")
             : Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
         material = new Material(shader) { color = color };
+        if (texture != null) {
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
+            if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", texture);
+        }
         if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
         if (lit && material.HasProperty("_EmissionColor")) {
             material.EnableKeyword("_EMISSION");

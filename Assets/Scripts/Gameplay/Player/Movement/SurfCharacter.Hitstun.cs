@@ -117,6 +117,9 @@ namespace Fragsurf.Movement {
                 CancelMelee(ref state, applyCooldown: false);
                 if (!charging)
                     state.meleeCooldownTimer = Mathf.Max(state.meleeCooldownTimer, cooldown);
+                // A slam cancelled before its dive gives back the charge it used.
+                else if (slam && movementConfig.experimental.slam.requiresCharges)
+                    state.slamCharges++;
             }
             state.meleeHoldTimer = 0f;
             state.parryTimer = 0f;

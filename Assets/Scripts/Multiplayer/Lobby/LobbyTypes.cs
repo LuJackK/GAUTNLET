@@ -170,10 +170,6 @@ namespace GAUNTLET.Networking
         public int maxPlayers;
         /// <summary>0 or 1 is a free-for-all; 2 to <see cref="LobbyRules.MaxTeams"/> is teams.</summary>
         public int teamCount;
-        /// <summary>Whether a hit on a team-mate does anything. Has no meaning without teams.</summary>
-        public bool friendlyFire;
-        /// <summary>Index into the palettes on PlayerMaterialManager.</summary>
-        public int palette;
         /// <summary>
         /// Stocks each player starts a round with, 1 to <see cref="StockLedger.MaxStartingStocks"/>.
         /// 0 (an unset field) becomes <see cref="StockLedger.DefaultStartingStocks"/>.
@@ -214,7 +210,6 @@ namespace GAUNTLET.Networking
                 s.maxPlayers = LobbyRules.DefaultMaxPlayers;
             s.maxPlayers = Math.Min(s.maxPlayers, LobbyRules.MaxPlayersLimit);
             s.teamCount = s.teamCount < 2 ? 0 : Math.Min(s.teamCount, LobbyRules.MaxTeams);
-            s.palette = Math.Max(0, s.palette);
             // Settings built field by field elsewhere leave the round fields at 0: that means the default.
             s.stocks = s.stocks <= 0 ? StockLedger.DefaultStartingStocks : StockLedger.ClampStocks(s.stocks);
             s.rounds = s.rounds <= 0 ? RoundSettings.DefaultRounds : Math.Min(s.rounds, RoundSettings.MaxRounds);

@@ -108,6 +108,7 @@ namespace GAUNTLET.Rollback {
             "shieldCharges",
             "shieldTimer",
             "jetpackFuel",
+            "slamCharges",
             "hitstunTicks",
             "hitstunBufferedPresses",
             "hitstunHeldLock",
@@ -225,6 +226,7 @@ namespace GAUNTLET.Rollback {
             writer.Write(value.shieldCharges);
             writer.Write(value.shieldTimer);
             writer.Write(value.jetpackFuel);
+            writer.Write(value.slamCharges);
             writer.Write(value.hitstunTicks);
             writer.Write(value.hitstunBufferedPresses);
             writer.Write(value.hitstunHeldLock);
@@ -343,6 +345,7 @@ namespace GAUNTLET.Rollback {
                 shieldCharges = reader.Read<int>(),
                 shieldTimer = reader.Read<float>(),
                 jetpackFuel = reader.Read<float>(),
+                slamCharges = reader.Read<int>(),
                 hitstunTicks = reader.Read<int>(),
                 hitstunBufferedPresses = reader.Read<int>(),
                 hitstunHeldLock = reader.Read<int>(),

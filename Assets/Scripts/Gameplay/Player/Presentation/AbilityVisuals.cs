@@ -124,7 +124,9 @@ namespace Fragsurf.Movement {
             if (abilities.slam.enabled) {
                 bool slam = state.moveType == MoveType.HeavyMelee && state.meleeKind == MoveData.MeleeKind.Slam;
                 text.Append("Slam [R]: ");
+                if (abilities.slam.requiresCharges) text.Append('x').Append(state.slamCharges).Append(' ');
                 text.AppendLine(slam ? state.meleeState.ToString() :
+                    abilities.slam.requiresCharges && !PickupBuffs.HasSlamCharge(state) ? "no charges" :
                     state.meleeCooldownTimer > 0f ? $"{state.meleeCooldownTimer:0.0}s" : "ready");
             }
             if (abilities.chargePunch.enabled) {

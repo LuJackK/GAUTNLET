@@ -61,9 +61,12 @@ namespace Fragsurf.Movement {
 
     // A second melee (R): charge with the same hover as the punch, then dive forward and down. The
     // dive follows the camera within limits, and landing sends out a shockwave.
+    // With requiresCharges it is granted by a pickup: MoveData.slamCharges is the slams left.
     [System.Serializable]
     public class SlamConfig {
         public bool enabled = false;
+        [Tooltip("On: a slam needs a charge from a slam pickup, and starting one uses it. Off: every player has it, on its cooldown.")]
+        public bool requiresCharges = false;
         [Tooltip("Shortest wind-up. Releasing sooner still dives once this has passed.")]
         public float minCharge = 0.15f;
         [Tooltip("Charge at which the dive starts by itself.")]

@@ -37,7 +37,7 @@ E ─┘                (F any time)
 2. Windows firewall: allow the prompt for private networks. With the rule removed, B gets an empty list but can still join by IP.
 3. Password: A sets one; B's list shows `[password]`. A wrong password gives "Wrong password.", the right one gets in. Clearing it on A removes the marker.
 4. Team game with 2 teams: B switches team in the hub, colours change on both screens. After Start match, Switch team is disabled and teams stay put.
-5. The owner changes map, max players, teams, friendly fire and palette; each shows on B. Kicking B sends B to the menu with the reason.
+5. The owner changes map, max players, and teams; each shows on B. Kicking B sends B to the menu with the reason.
 6. Join mid-match from a third PC: it loads the map. With stocks this player plays until their first lost stock, then watches until the next round. Return to lobby brings everyone back to the hub.
 7. Leaving: B's Main Menu goes to the menu with no message; A's Close lobby sends B to the menu with "Lost the connection…".
 8. Different builds: B on another commit sees A greyed out as "other build (…)"; typing A's address gives the build-mismatch message.

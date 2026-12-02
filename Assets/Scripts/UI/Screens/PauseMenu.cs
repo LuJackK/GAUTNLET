@@ -21,7 +21,6 @@ namespace GAUNTLET.UI
         private Button resumeButton;
         private Button lobbyButton;
         private Button returnToLobbyButton;
-        private Label context;
         private static bool leaving;
 
         protected override Focusable InitialFocus => resumeButton;
@@ -34,10 +33,7 @@ namespace GAUNTLET.UI
             var main = Ui.El("au-screen-main");
             screen.Add(main);
 
-            main.Add(Ui.Text("PAUSED", "au-display-lg"));
-            context = Ui.PlainText(string.Empty, "au-label", "g-tagline");
-            context.style.marginBottom = 32;
-            main.Add(context);
+            main.Add(Ui.Text("PAUSED", "au-display-lg", "g-pause-title"));
 
             var menu = Ui.El("g-menu");
             resumeButton = Ui.MenuButton("Resume", "play", Close);
@@ -58,10 +54,6 @@ namespace GAUNTLET.UI
             bool hasLobby = Lobby.TryGetInstance(out Lobby lobby);
             Ui.Show(lobbyButton, LobbyScreen.CanToggle);
             Ui.Show(returnToLobbyButton, hasLobby && lobby.Phase == LobbyPhase.InMatch && lobby.HubEnabled && lobby.IsLocalOwner);
-            string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
-            context.text = hasLobby && lobby.Phase == LobbyPhase.InMatch
-                ? $"MATCH · {scene.ToUpperInvariant()}"
-                : hasLobby && lobby.InHub ? "LOBBY" : scene.ToUpperInvariant();
         }
 
         private void OpenLobby()

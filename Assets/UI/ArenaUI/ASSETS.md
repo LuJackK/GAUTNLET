@@ -34,7 +34,7 @@ Master files as SVG on a 24px grid, 2px stroke; export PNG at 64 × 64 (and 128 
 
 | Group | Icons | Notes | Priority |
 | --- | --- | --- | --- |
-| Status | `ready`, `not-ready`, `host`, `ping-good`, `ping-mid`, `ping-bad`, `lock`, `warning` | Ready vs not-ready and the three ping levels must differ in **shape**, not only colour. Draw "ready" and "host" from game objects (racked round, your trophy). | P1 |
+| Status | `ready`, `not-ready`, `host`, `crown` (lobby owner), `ping-good`, `ping-mid`, `ping-bad`, `lock`, `warning` | Ready vs not-ready and the three ping levels must differ in **shape**, not only colour. Draw "ready" and "host" from game objects (racked round, your trophy). | P1 |
 | Modes | `mode-dm`, `mode-tdm`, `mode-ctf` (+ one per extra mode) | Should match the mode's in-match HUD icon. | P1 |
 | Settings | `gameplay`, `controls`, `video`, `audio`, `network` | Shown alone on unselected tabs, so they must be distinct at 20px. | P1 |
 | Actions | `play`, `servers`, `loadout`, `settings`, `quit`, `back`, `close`, `reset`, `chat`, `vote`, `leave`, `mute`, `player` | `player` doubles as the empty-slot emblem. | P1 |

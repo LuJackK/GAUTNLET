@@ -189,7 +189,9 @@ namespace Fragsurf.Movement {
             SlamConfig slam = movementConfig.experimental.slam;
             bool isSlam = state.meleeKind == MoveData.MeleeKind.Slam;
             if (state.moveType == MoveType.Walk) {
-                if (slam.enabled && _control.HasButton(InputFrame.BTN_SLAM) && state.meleeCooldownTimer <= 0f) {
+                if (slam.enabled && _control.HasButton(InputFrame.BTN_SLAM) && state.meleeCooldownTimer <= 0f &&
+                    (!slam.requiresCharges || PickupBuffs.HasSlamCharge(state))) {
+                    if (slam.requiresCharges) PickupBuffs.SpendSlam(state);
                     BeginSlamCharge(ref state);
                 } else if (state.wishMelee && state.meleeCooldownTimer <= 0f) {
                     // Track how long the melee button has been held
