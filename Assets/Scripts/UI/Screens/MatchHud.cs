@@ -63,10 +63,11 @@ namespace GAUNTLET.UI
 
             bool hint = lobby != null && lobby.InHub && LobbyScreen.CanToggle && !UIRoot.IsOpen<LobbyScreen>();
             if (hint)
-                lobbyText.text = lobby.IsLocalOwner ? "LOBBY  ·  PLAYERS, RULES AND START MATCH" : "LOBBY  ·  PLAYERS AND RULES";
+                lobbyText.text = "LOBBY";
             Ui.Show(lobbyBanner, hint);
 
-            bool show = hasRound || hint;
+            // Under a menu the banners are noise (and would show through its scrim).
+            bool show = (hasRound || hint) && !UIRoot.BlocksGameplay;
             if (show && !IsOpen)
                 Open();
             else if (!show && IsOpen)

@@ -37,9 +37,7 @@ namespace GAUNTLET.UI
             grid = Ui.El("g-maps");
             scroll.Add(grid);
             main.Add(scroll);
-            main.style.paddingBottom = 56;
 
-            screen.Add(Ui.HintBar(("Esc", "Back")));
         }
 
         protected override Focusable InitialFocus => grid.childCount > 0 ? grid[0] : null;

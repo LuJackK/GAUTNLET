@@ -51,7 +51,6 @@ namespace GAUNTLET.UI
             menu.Add(Ui.MenuButton("Quit", "quit", ConfirmQuit));
             main.Add(menu);
 
-            screen.Add(Ui.HintBar(("Esc", "Resume")));
         }
 
         protected override void OnOpen()

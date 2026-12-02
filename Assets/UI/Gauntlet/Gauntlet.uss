@@ -135,3 +135,7 @@
 .g-banner > Label { font-size: 15px; -unity-font-style: bold; letter-spacing: 2px; margin: 0; padding: 0; }
 .g-banner > .au-key { margin: 0 8px 0 0; }
 .g-banner-gold { border-color: var(--highlight); }
+
+/* Per-row reset buttons appear only on the row under the pointer or focus: no column of icons. */
+.au-setrow > .au-iconbtn { opacity: 0; transition-property: opacity; transition-duration: 80ms; }
+.au-setrow:hover > .au-iconbtn, .au-setrow.is-focus > .au-iconbtn { opacity: 1; }

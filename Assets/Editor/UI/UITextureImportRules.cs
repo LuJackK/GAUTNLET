@@ -23,4 +23,39 @@ public sealed class UITextureImportRules : AssetPostprocessor
         importer.alphaIsTransparency = true;
         importer.npotScale = TextureImporterNPOTScale.None;
     }
+
+    // On a fresh clone Unity can import the style sheets before the textures they use; each
+    // url() then keeps Unity's yellow warning placeholder instead of the image. After any UI
+    // texture imports, reimport the sheets so they pick the real images up.
+    private static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
+    {
+        bool textures = false;
+        foreach (string path in imported)
+        {
+            if (path.StartsWith(Folder, System.StringComparison.Ordinal) && path.EndsWith(".png", System.StringComparison.OrdinalIgnoreCase))
+            {
+                textures = true;
+                break;
+            }
+        }
+        if (!textures)
+            return;
+
+        // Delayed: reimporting from inside an import is not allowed.
+        EditorApplication.delayCall += ReimportStyleSheets;
+    }
+
+    private static void ReimportStyleSheets()
+    {
+        AssetDatabase.StartAssetEditing();
+        try
+        {
+            foreach (string guid in AssetDatabase.FindAssets("t:StyleSheet", new[] { "Assets/UI", "Assets/Resources/UI" }))
+                AssetDatabase.ImportAsset(AssetDatabase.GUIDToAssetPath(guid), ImportAssetOptions.ForceUpdate);
+        }
+        finally
+        {
+            AssetDatabase.StopAssetEditing();
+        }
+    }
 }

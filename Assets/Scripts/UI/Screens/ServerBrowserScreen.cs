@@ -101,9 +101,7 @@ namespace GAUNTLET.UI
             joinButton = Ui.Button("Join", JoinSelected, ButtonStyle.Primary, ButtonSize.Large, "play");
             bar.Add(joinButton);
             main.Add(bar);
-            main.style.paddingBottom = 56;
 
-            screen.Add(Ui.HintBar(("Esc", "Back"), ("2× click", "Join a game")));
         }
 
         protected override void OnOpen()

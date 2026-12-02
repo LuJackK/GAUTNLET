@@ -95,14 +95,10 @@ namespace GAUNTLET.UI
 
             var actions = Ui.El("g-row");
             actions.style.marginTop = 12;
-            actions.Add(Ui.Button("Reset this tab", ResetCurrentTab, ButtonStyle.Ghost, ButtonSize.Small, "reset"));
-            actions.Add(Ui.El("au-spacer"));
-            actions.Add(Ui.Button("Done", Close, ButtonStyle.Primary, ButtonSize.Medium, back: true));
+            actions.Add(Ui.Button("Reset tab", ResetCurrentTab, ButtonStyle.Ghost, ButtonSize.Small, "reset"));
             actions.style.maxWidth = 960;
             main.Add(actions);
-            main.style.paddingBottom = 56;
 
-            screen.Add(Ui.HintBar(("Esc", "Back"), ("Q", "Previous tab"), ("E", "Next tab")));
             ShowPage(0);
         }
 

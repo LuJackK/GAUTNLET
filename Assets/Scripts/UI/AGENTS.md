@@ -56,7 +56,8 @@ Rules:
 4. A screen that only reads `Lobby`/`GameSession` and calls their request methods. Session changes go through `Lobby` requests, never `Server*` methods.
 5. Override `BlocksGameplay` / `FreesCursor` only for something drawn over gameplay that must not stop it (default: screens block, HUD does not).
 6. A confirm before anything destructive or that leaves a session: `UIDialog.Confirm(...)`.
-7. Art and sounds are placeholders: replace a file with one of the same name (`Assets/UI/ArenaUI/ASSETS.md`).
+7. One visible control per action, and let icons, keycaps and position carry meaning instead of words. A full screen gets the header's back arrow and nothing else for "back" (Escape works without saying so); an overlay gets one corner ✕. No hint bar repeating what a visible control already says, no "Done" next to a back arrow. Use `Ui.HintBar` only for a key with no visible control.
+8. Art and sounds are placeholders: replace a file with one of the same name (`Assets/UI/ArenaUI/ASSETS.md`).
 
 ## Gotchas
 

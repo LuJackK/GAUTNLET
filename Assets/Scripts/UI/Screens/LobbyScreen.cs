@@ -61,7 +61,6 @@ namespace GAUNTLET.UI
         private Button returnButton;
         private Button closeButton;
         private Button leaveButton;
-        private VisualElement closeHint;
 
         private readonly List<MapChoice> mapChoices = new List<MapChoice>();
         private readonly List<int> maxPlayerChoices = new List<int>();
@@ -224,6 +223,11 @@ namespace GAUNTLET.UI
             phaseTag = Ui.Text("LOBBY", "g-tag", "g-tag-gold");
             phaseTag.style.marginBottom = 12;
             top.Add(phaseTag);
+            // One way out, the corner X (Tab and Escape do the same); no extra buttons saying so.
+            closeButton = Ui.IconButton("close", "Close (Tab)", CloseOverlay, back: true);
+            closeButton.style.marginLeft = 12;
+            closeButton.style.marginBottom = 6;
+            top.Add(closeButton);
             lobbyCard.Add(top);
             subtitle = Ui.PlainText(string.Empty, "g-lobby-sub");
             lobbyCard.Add(subtitle);
@@ -304,10 +308,6 @@ namespace GAUNTLET.UI
             leaveButton.style.marginLeft = 0;
             foot.Add(leaveButton);
             foot.Add(Ui.El("au-spacer"));
-            closeHint = Ui.Hint("Tab", "Close");
-            foot.Add(closeHint);
-            closeButton = Ui.Button("Back to game", CloseOverlay, ButtonStyle.Ghost, back: true);
-            foot.Add(closeButton);
             returnButton = Ui.Button("Return to lobby", ReturnToLobby, icon: "back");
             foot.Add(returnButton);
             startButton = Ui.Button("Start match", StartMatch, ButtonStyle.Primary, ButtonSize.Large, "play");
@@ -353,8 +353,6 @@ namespace GAUNTLET.UI
             startButton.SetEnabled(editable);
             Ui.Show(returnButton, inMatch && owner && lobby.HubEnabled);
             Ui.Show(closeButton, canToggle);
-            Ui.Show(closeHint, canToggle);
-            Ui.SetLabel(leaveButton, hosting ? "Close lobby" : "Leave");
 
             // Rules: the owner's to change, everyone sees them.
             rulesNote.text = owner
@@ -594,7 +592,7 @@ namespace GAUNTLET.UI
         private void ConfirmLeave()
         {
             if (lobby.IsServer)
-                UIDialog.Confirm("Close the lobby?", "Everyone in it is disconnected.", "Close lobby", Leave, danger: true, icon: "leave");
+                UIDialog.Confirm("Leave and end the lobby?", "You are hosting: everyone in it is disconnected.", "Leave", Leave, danger: true, icon: "leave");
             else
                 UIDialog.Confirm("Leave the lobby?", "You go back to the main menu.", "Leave", Leave, danger: true, icon: "leave");
         }
