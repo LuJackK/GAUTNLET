@@ -63,7 +63,7 @@ Rules:
 
 ## Gotchas
 
-- `MenuController` hides the scene's old uGUI canvas (`legacyMenuCanvas`) at start. Deleting that canvas from `MenuScreen` in the editor is safe.
+- Scenes hold no canvas or EventSystem: the menu is all `UIRoot`, and `SingleEventSystemGuard` switches off any EventSystem a scene brings along.
 - `MapCatalog` was `MapSelectScreen` (same GUID); the map list in `MenuScreen` is on it. To make a map hostable, add it there and to the build's scene list.
 - The kit's sizes are for 1280 x 720; anything sized in `Gauntlet.uss` should be too.
 - `ArenaChrome.Apply` adds `.au-edge` children and focus callbacks; it is safe to call again.

@@ -6550,7 +6550,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 959209791630136558}
-  - component: {fileID: 1935172076395054253}
   m_Layer: 6
   m_Name: PlayerRotation
   m_TagString: Untagged
@@ -6575,19 +6574,6 @@ Transform:
   - {fileID: 7544863385880156932}
   m_Father: {fileID: 8530236150118722794}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1935172076395054253
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3711190238181937732}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8519d51412472464786d37237e82b49a, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RotateWithCamera
-  cameraTransform: {fileID: 9098566495787033709}
 --- !u!1 &3948340994512112608
 GameObject:
   m_ObjectHideFlags: 0
@@ -9482,7 +9468,6 @@ MonoBehaviour:
   _inputCollector: {fileID: -4746967813159440358}
   _playerAiming: {fileID: 1034542312309700504}
   _materialApplicator: {fileID: 6021173849152037461}
-  _removeEventSystemsFromPlayerHierarchy: 1
   _enforceCameraOwnershipInvariant: 1
   _maxHealth: 3
   _respawnDelaySeconds: 0.05

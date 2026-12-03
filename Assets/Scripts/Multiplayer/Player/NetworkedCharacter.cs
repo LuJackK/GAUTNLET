@@ -9,7 +9,6 @@ using GAUNTLET.Networking;
 using GAUNTLET.UI;
 using System.Collections;
 using UnityEngine;
-using UnityEngine.EventSystems;
 
 namespace Fragsurf.Movement {
 
@@ -19,9 +18,6 @@ namespace Fragsurf.Movement {
         [SerializeField] private LocalInputCollector _inputCollector;
         [SerializeField] private PlayerAiming _playerAiming;
         [SerializeField] private PlayerMaterialApplicator _materialApplicator;
-
-        [Header("UI/Input Ownership Guard")]
-        [SerializeField] private bool _removeEventSystemsFromPlayerHierarchy = true;
 
         [Header("Camera Ownership")]
         [SerializeField] private bool _enforceCameraOwnershipInvariant = true;
@@ -383,18 +379,6 @@ namespace Fragsurf.Movement {
             _cameraOwnershipGuard?.ApplyOwnershipState();
         }
 
-        internal void RemoveEventSystemsFromPlayerHierarchy(string phase) {
-            if (!_removeEventSystemsFromPlayerHierarchy)
-                return;
-
-            EventSystem[] eventSystems = GetComponentsInChildren<EventSystem>(true);
-            for (int i = 0; i < eventSystems.Length; i++) {
-                EventSystem eventSystem = eventSystems[i];
-                if (eventSystem != null)
-                    Destroy(eventSystem);
-            }
-        }
-
         internal bool TryGetLookAngles(out float yaw, out float pitch) {
             yaw = transform.eulerAngles.y;
             pitch = 0f;
@@ -471,17 +455,6 @@ namespace Fragsurf.Movement {
             if (_inputCollector == null)
                 Debug.LogWarning("[NetworkedCharacter] Missing LocalInputCollector.", this);
 
-            if (_playerAiming == null)
-                return;
-
-            MonoBehaviour[] behaviours = GetComponentsInChildren<MonoBehaviour>(true);
-            for (int i = 0; i < behaviours.Length; i++) {
-                MonoBehaviour behaviour = behaviours[i];
-                if (behaviour != null && behaviour.GetType().Name == "RotateWithCamera") {
-                    behaviour.enabled = false;
-                    break;
-                }
-            }
         }
 
         private void TrySubscribeToHurtbox() {

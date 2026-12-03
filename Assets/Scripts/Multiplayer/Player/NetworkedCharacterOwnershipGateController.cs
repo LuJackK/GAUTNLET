@@ -37,7 +37,6 @@ namespace Fragsurf.Movement {
         }
 
         public void OnClientStart() {
-            _owner.RemoveEventSystemsFromPlayerHierarchy("OnStartClient");
             StartInitialOwnershipBootstrap();
         }
 

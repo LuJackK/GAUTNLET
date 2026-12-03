@@ -23,18 +23,12 @@ public class MenuController : MonoBehaviour
     [Tooltip("The maps offered when hosting. Found on this object if left empty.")]
     [FormerlySerializedAs("mapSelectScreen")]
     [SerializeField] private MapCatalog mapCatalog;
-    [Tooltip("The old uGUI menu canvas, hidden at start. Delete it from the scene and clear this.")]
-    [FormerlySerializedAs("menuCanvas")]
-    [SerializeField] private GameObject legacyMenuCanvas;
 
     private NetworkManager networkManager;
     private static bool autoJoinDone;
 
     private void Start()
     {
-        // The UI is UI Toolkit now (UIRoot); the scene's old canvas only gets in the way.
-        if (legacyMenuCanvas != null)
-            legacyMenuCanvas.SetActive(false);
         if (mapCatalog == null)
             mapCatalog = GetComponent<MapCatalog>();
 
