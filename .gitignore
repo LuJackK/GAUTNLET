@@ -52,3 +52,6 @@ __pycache__/
 
 # The itch.io target for Tools/Server/publish-client.sh, local to each machine.
 /Tools/Server/publish.local.conf
+
+# Third-party style reference screenshots (kept local, see docs/STYLE_DIRECTION.md)
+docs/style/refs/
