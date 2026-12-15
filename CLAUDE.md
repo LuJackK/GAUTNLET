@@ -4,6 +4,8 @@ Multiplayer first-person melee arena / platform fighter in Unity 6 (6000.3.2f1),
 
 @README.md
 
+@AGENTS.md
+
 ## Before changing code
 
 - Each scripts area has an `AGENTS.md` with its layout, rules and gotchas. They load automatically through the `CLAUDE.md` next to them: `Assets/Scripts/Gameplay/`, `Multiplayer/`, `Shared/`, `UI/`.
