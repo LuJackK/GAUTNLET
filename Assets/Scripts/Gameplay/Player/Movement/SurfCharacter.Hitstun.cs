@@ -111,7 +111,8 @@ namespace Fragsurf.Movement {
         // - dash, slide, mantle: end, their cooldowns keep running; the jetpack stops;
         // - an open parry window closes (a hit into one is parried and never gets here);
         // - the last wall is forgotten.
-        // A rocket in flight is not the player's any more and keeps flying. Nothing else changes.
+        // - a rocket fist still charging: cancelled with its cooldown unspent; a rocket/fist already
+        //   in flight, landed or returning is not the player's any more and keeps going.
         internal void CancelForHitstun(MoveData state) {
             if (state.moveType == MoveType.HeavyMelee) {
                 bool slam = state.meleeKind == MoveData.MeleeKind.Slam;
@@ -125,6 +126,11 @@ namespace Fragsurf.Movement {
                 // A slam cancelled before its dive gives back the charge it used.
                 else if (slam && movementConfig.experimental.slam.requiresCharges)
                     state.slamCharges++;
+            }
+            if (state.fistState == MoveData.FistState.Charging) {
+                state.fistState = MoveData.FistState.Attached;
+                state.rocketTimer = 0f;
+                state.rocketCharge = 0f;
             }
             state.meleeHoldTimer = 0f;
             state.parryTimer = 0f;

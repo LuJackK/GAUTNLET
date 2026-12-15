@@ -102,10 +102,12 @@ namespace Fragsurf.Movement {
         public int jetpackTimer;
         public bool jetpackUsed;
         public bool rocketActive;
+        public int fistState;
         public TraceVector rocketPosition;
         public TraceVector rocketVelocity;
         public int rocketTimer;
         public int rocketCooldownTimer;
+        public int rocketCharge;
         public int meleeCooldownBuffTimer;
         public int shieldPierceTimer;
         public int parryBuffTimer;
@@ -219,10 +221,12 @@ namespace Fragsurf.Movement {
             jetpackTimer = Bits(s.jetpackTimer),
             jetpackUsed = s.jetpackUsed,
             rocketActive = s.rocketActive,
+            fistState = (int)s.fistState,
             rocketPosition = TraceVector.Copy(s.rocketPosition),
             rocketVelocity = TraceVector.Copy(s.rocketVelocity),
             rocketTimer = Bits(s.rocketTimer),
             rocketCooldownTimer = Bits(s.rocketCooldownTimer),
+            rocketCharge = Bits(s.rocketCharge),
             meleeCooldownBuffTimer = Bits(s.meleeCooldownBuffTimer),
             shieldPierceTimer = Bits(s.shieldPierceTimer),
             parryBuffTimer = Bits(s.parryBuffTimer),

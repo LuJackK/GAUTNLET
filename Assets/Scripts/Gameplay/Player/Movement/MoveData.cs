@@ -21,6 +21,9 @@ namespace Fragsurf.Movement {
         public enum MeleeState { None, Charging, Lunging, Recovery }
         // Which attack the melee state machine is running. Slam is experimental.
         public enum MeleeKind { Heavy, Slam }
+        // Where the detachable rocket fist is (RocketConfig.detachFist). When detachFist is off
+        // this stays Attached and rocketActive alone tracks the shot.
+        public enum FistState { Attached, Flying, Landed, Returning, Charging }
 
         ///// Fields /////
 
@@ -140,13 +143,17 @@ namespace Fragsurf.Movement {
         // Jetpack: time left once started, and whether this airtime has used it.
         public float jetpackTimer = 0f;
         public bool jetpackUsed = false;
-        // The rocket in flight. It is part of its firer's state, so it is predicted and replayed
-        // with them. After the explosion rocketPosition stays where it went off.
+        // The rocket / detachable fist. It is part of its firer's state, so it is predicted and
+        // replayed with them. After the explosion rocketPosition stays where it went off (or where
+        // the landed fist rests / returns from when detachFist is on).
         public bool rocketActive = false;
+        public FistState fistState = FistState.Attached;
         public Vector3 rocketPosition = Vector3.zero;
         public Vector3 rocketVelocity = Vector3.zero;
         public float rocketTimer = 0f;
         public float rocketCooldownTimer = 0f;
+        // 0..1 charge fraction built while holding BTN_ROCKET and carried across flight to the blast.
+        public float rocketCharge = 0f;
 
         // Pickup buffs (PickupBuffs, PickupBuffConfig). Timers are the seconds left and are
         // PickupBuffs.Unlimited when the buff has no time limit. A buff is active above zero.

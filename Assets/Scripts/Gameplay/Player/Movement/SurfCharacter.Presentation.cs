@@ -233,12 +233,14 @@ namespace Fragsurf.Movement {
             if (!SmoothsCorrections() || meleeHitbox == null || hitConfirmHoldSeconds <= 0f)
                 return;
             MoveData s = _moveData;
-            if (s.moveType != MoveType.HeavyMelee || s.meleeKind != MoveData.MeleeKind.Heavy ||
-                s.meleeState != MoveData.MeleeState.Lunging) {
-                _hitConfirmedThisLunge = false;
+            if (!ShouldEnableMeleeHitbox(s)) {
+                if (s.moveType != MoveType.HeavyMelee || s.meleeKind != MoveData.MeleeKind.Heavy ||
+                    s.meleeState != MoveData.MeleeState.Lunging) {
+                    _hitConfirmedThisLunge = false;
+                }
                 return;
             }
-            if (_hitConfirmedThisLunge || s.hasHitTarget)
+            if (_hitConfirmedThisLunge)
                 return;
 
             Collider[] overlaps = meleeHitbox.Overlaps(s.origin, s, enemyLayerMask);

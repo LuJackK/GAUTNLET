@@ -59,8 +59,22 @@ namespace Fragsurf.Movement {
             // optional presentation hooks fire outside replay-only passes.
             if (applyGameplaySideEffects) {
                 meleeHitbox.launchDirection = KnockbackMath.FromYaw(state.viewAngles.y, meleeHitbox.definition.launchAngle);
-                meleeHitbox.launchScale = MeleeLaunchScale(state);
-                hit.TakeHit(meleeHitbox);
+                float disarmedScale = IsFistDetached(state, movementConfig)
+                    ? Mathf.Clamp01(movementConfig.experimental.rocket.disarmedMeleeDamageScale)
+                    : 1f;
+                meleeHitbox.launchScale = MeleeLaunchScale(state) * disarmedScale;
+                HitboxDefinition originalDefinition = meleeHitbox.definition;
+                if (disarmedScale < 1f) {
+                    HitboxDefinition scaled = originalDefinition;
+                    scaled.damage *= disarmedScale;
+                    scaled.percent *= disarmedScale;
+                    meleeHitbox.definition = scaled;
+                }
+                try {
+                    hit.TakeHit(meleeHitbox);
+                } finally {
+                    meleeHitbox.definition = originalDefinition;
+                }
             }
         }
 
@@ -93,7 +107,7 @@ namespace Fragsurf.Movement {
             }
         }
 
-        private static bool IsMeleeHitQueryActive(MoveData state) {
+        private bool IsMeleeHitQueryActive(MoveData state) {
             return ShouldEnableMeleeHitbox(state);
         }
 
@@ -138,8 +152,11 @@ namespace Fragsurf.Movement {
             }
         }
 
-        private static bool ShouldEnableMeleeHitbox(MoveData state) {
+        private bool ShouldEnableMeleeHitbox(MoveData state) {
             // A slam hits with its shockwave on landing, not with the punch's hitbox.
+            // A disarmed punch with zero damage scale is a pure mobility lunge.
+            if (IsFistDetached(state, movementConfig) && movementConfig.experimental.rocket.disarmedMeleeDamageScale <= 0f)
+                return false;
             return state != null &&
                    state.moveType == MoveType.HeavyMelee &&
                    state.meleeKind == MoveData.MeleeKind.Heavy &&

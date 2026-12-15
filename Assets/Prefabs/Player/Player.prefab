@@ -9111,6 +9111,7 @@ MonoBehaviour:
   renderMesh: {fileID: 1652263601666997581}
   playerHitbox: {fileID: 7544863385880156932}
   characterRenderer: {fileID: 3472746310373338021}
+  rocketFistPrefab: {fileID: 6597253305534765555, guid: 79223b82269af10458ecf7aed752546b, type: 3}
   movementConfig:
     deadlock:
       walkSpeed: 7.2
@@ -9254,6 +9255,25 @@ MonoBehaviour:
         percent: 8
         launchBase: 8
         launchScaling: 0.15
+        detachFist: 1
+        fistDropGravity: 25
+        maxDropDistance: 30
+        pickupDelay: 0.25
+        basePickupRadius: 1.5
+        maxPickupRadius: 6
+        autoReturnTime: 6
+        returnSpeed: 28
+        returnSnapDistance: 0.8
+        disarmedMeleeDamageScale: 0
+        chargeEnabled: 1
+        chargeStat: 5
+        minChargeTime: 0.08
+        maxChargeTime: 1
+        autoFireAtMaxCharge: 0
+        chargeSpeedMultiplier: 1.85
+        chargeBlastRadiusMultiplier: 1.5
+        chargeDamageMultiplier: 1.5
+        chargeRangeMultiplier: 1.6
       slam:
         enabled: 1
         requiresCharges: 1

@@ -183,10 +183,12 @@ namespace Fragsurf.Movement {
                 JetpackTimer = (state != null) ? state.jetpackTimer : 0f,
                 JetpackUsed = BoolToByte(state != null && state.jetpackUsed),
                 RocketActive = BoolToByte(state != null && state.rocketActive),
+                FistState = (byte)((state != null) ? (int)state.fistState : (int)MoveData.FistState.Attached),
                 RocketPosition = (state != null) ? state.rocketPosition : Vector3.zero,
                 RocketVelocity = (state != null) ? state.rocketVelocity : Vector3.zero,
                 RocketTimer = (state != null) ? state.rocketTimer : 0f,
                 RocketCooldownTimer = (state != null) ? state.rocketCooldownTimer : 0f,
+                RocketCharge = (state != null) ? state.rocketCharge : 0f,
                 MeleeCooldownBuffTimer = (state != null) ? state.meleeCooldownBuffTimer : 0f,
                 ShieldPierceTimer = (state != null) ? state.shieldPierceTimer : 0f,
                 ParryBuffTimer = (state != null) ? state.parryBuffTimer : 0f,
@@ -384,10 +386,12 @@ namespace Fragsurf.Movement {
             state.jetpackTimer = reconcileData.JetpackTimer;
             state.jetpackUsed = ByteToBool(reconcileData.JetpackUsed);
             state.rocketActive = ByteToBool(reconcileData.RocketActive);
+            state.fistState = (MoveData.FistState)Mathf.Clamp(reconcileData.FistState, (byte)MoveData.FistState.Attached, (byte)MoveData.FistState.Charging);
             state.rocketPosition = reconcileData.RocketPosition;
             state.rocketVelocity = reconcileData.RocketVelocity;
             state.rocketTimer = reconcileData.RocketTimer;
             state.rocketCooldownTimer = reconcileData.RocketCooldownTimer;
+            state.rocketCharge = reconcileData.RocketCharge;
             state.meleeCooldownBuffTimer = reconcileData.MeleeCooldownBuffTimer;
             state.shieldPierceTimer = reconcileData.ShieldPierceTimer;
             state.parryBuffTimer = reconcileData.ParryBuffTimer;
@@ -557,8 +561,12 @@ namespace Fragsurf.Movement {
                 state.meleeHoldTimer = Mathf.Lerp(from.meleeHoldTimer, to.meleeHoldTimer, t);
                 state.parryTimer = Mathf.Lerp(from.parryTimer, to.parryTimer, t);
                 state.parryCooldownTimer = Mathf.Lerp(from.parryCooldownTimer, to.parryCooldownTimer, t);
-                if (from.rocketActive && to.rocketActive)
+                bool rocketInWorldFrom = from.rocketActive || (from.fistState != MoveData.FistState.Attached && from.fistState != MoveData.FistState.Charging);
+                bool rocketInWorldTo = to.rocketActive || (to.fistState != MoveData.FistState.Attached && to.fistState != MoveData.FistState.Charging);
+                if (rocketInWorldFrom && rocketInWorldTo)
                     state.rocketPosition = Vector3.Lerp(from.rocketPosition, to.rocketPosition, t);
+                if (from.fistState == MoveData.FistState.Charging && to.fistState == MoveData.FistState.Charging)
+                    state.rocketCharge = Mathf.Lerp(from.rocketCharge, to.rocketCharge, t);
                 return state;
             }
 

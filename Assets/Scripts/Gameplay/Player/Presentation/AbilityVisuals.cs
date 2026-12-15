@@ -7,16 +7,15 @@ namespace Fragsurf.Movement {
     // local player. Added by SurfCharacter when MovementConfig.experimental.showDebugVisuals is on.
     // Reads MoveData and never writes it.
     //
-    // TODO(vfx): replace with authored effect prefabs played through PlayerVFXController when the
-    // abilities get real effects. The Shader.Find material in SharedMaterial() can be stripped from
-    // a build, so this must not ship as the final presentation.
     public class AbilityVisuals : MonoBehaviour {
         private const float BlastSeconds = 0.35f;
 
-        private static Material _material;
+
 
         private Transform _rocket;
         private Renderer _rocketRenderer;
+        private Transform _pickupRing;
+        private Renderer _pickupRingRenderer;
         private Transform _blast;
         private Renderer _blastRenderer;
         private MaterialPropertyBlock _block;
@@ -31,7 +30,7 @@ namespace Fragsurf.Movement {
         private string _readout = string.Empty;
         private GUIStyle _style;
 
-        public void Apply(MoveData state, MovementConfig config, Vector3 feet, bool isLocalPlayer) {
+        public void Apply(MoveData state, MovementConfig config, Vector3 feet, bool isLocalPlayer, bool suppressRocketSphere = false) {
             ExperimentalAbilityConfig abilities = config.experimental;
             if (state.frame != _lastFrame) {
                 _lastFrame = state.frame;
@@ -40,19 +39,43 @@ namespace Fragsurf.Movement {
                 _sinceTick += Time.deltaTime;
             }
 
-            // Rocket: carried forward from the last simulated position, for at most one tick.
-            if (state.rocketActive) {
+            // Rocket / fist: carried forward from the last simulated position, for at most one tick.
+            bool inWorld = state.rocketActive || (abilities.rocket.detachFist &&
+                (state.fistState == MoveData.FistState.Flying || state.fistState == MoveData.FistState.Landed ||
+                 state.fistState == MoveData.FistState.Returning));
+            if (inWorld && !suppressRocketSphere) {
                 EnsureObjects();
                 _rocket.gameObject.SetActive(true);
                 _rocket.position = state.rocketPosition + state.rocketVelocity * Mathf.Min(_sinceTick, Time.fixedDeltaTime);
                 _rocket.localScale = Vector3.one * Mathf.Max(0.02f, abilities.rocket.radius * 2f);
-                SetColor(_rocketRenderer, new Color(1f, 0.55f, 0.1f, 1f));
+                Color color = state.fistState == MoveData.FistState.Landed
+                    ? new Color(0.25f, 0.9f, 1f, 1f)
+                    : state.fistState == MoveData.FistState.Returning
+                        ? new Color(0.5f, 1f, 0.55f, 1f)
+                        : new Color(1f, 0.55f, 0.1f, 1f);
+                SetColor(_rocketRenderer, color);
             } else if (_rocket != null) {
                 _rocket.gameObject.SetActive(false);
             }
-            if (_wasRocketActive && !state.rocketActive && abilities.rocket.enabled)
-                ShowBlast(state.rocketPosition, abilities.rocket.blastRadius, new Color(1f, 0.45f, 0.1f, 0.35f));
+            if (_wasRocketActive && !state.rocketActive && abilities.rocket.enabled) {
+                float blastRadius = abilities.rocket.blastRadius * abilities.rocket.BlastRadiusScaleForCharge(state.rocketCharge);
+                ShowBlast(state.rocketPosition, blastRadius, new Color(1f, 0.45f, 0.1f, 0.35f));
+            }
             _wasRocketActive = state.rocketActive;
+
+            // Landed fist pickup zone: translucent disc that grows as the pickup radius expands.
+            bool showPickupRing = !suppressRocketSphere && abilities.rocket.enabled && abilities.rocket.detachFist &&
+                                  state.fistState == MoveData.FistState.Landed;
+            if (showPickupRing) {
+                EnsureObjects();
+                float radius = SurfCharacter.CurrentFistPickupRadius(state, abilities.rocket);
+                _pickupRing.gameObject.SetActive(true);
+                _pickupRing.position = state.rocketPosition;
+                _pickupRing.localScale = new Vector3(radius * 2f, 0.04f, radius * 2f);
+                SetColor(_pickupRingRenderer, new Color(0.25f, 0.85f, 1f, 0.18f));
+            } else if (_pickupRing != null) {
+                _pickupRing.gameObject.SetActive(false);
+            }
 
             // Slam: a dive that ended on the ground landed.
             bool slam = state.moveType == MoveType.HeavyMelee && state.meleeKind == MoveData.MeleeKind.Slam;
@@ -81,15 +104,13 @@ namespace Fragsurf.Movement {
         }
 
         private void OnDisable() {
-            if (_rocket != null) _rocket.gameObject.SetActive(false);
-            if (_blast != null) _blast.gameObject.SetActive(false);
+            _blastAge = BlastSeconds;
             _wasRocketActive = _wasSlamDiving = false;
             _readout = string.Empty;
-        }
-
-        private void OnDestroy() {
             if (_rocket != null) Destroy(_rocket.gameObject);
+            if (_pickupRing != null) Destroy(_pickupRing.gameObject);
             if (_blast != null) Destroy(_blast.gameObject);
+            _rocket = _pickupRing = _blast = null;
         }
 
         private void OnGUI() {
@@ -117,9 +138,33 @@ namespace Fragsurf.Movement {
             ExperimentalAbilityConfig abilities = config.experimental;
             System.Text.StringBuilder text = new System.Text.StringBuilder(160);
             if (abilities.rocket.enabled) {
-                text.Append("Rocket [E / RMB]: ");
-                text.AppendLine(state.rocketActive ? "in flight" :
-                    state.rocketCooldownTimer > 0f ? $"{state.rocketCooldownTimer:0.0}s" : "ready");
+                if (abilities.rocket.detachFist) {
+                    text.Append("Rocket Fist [E / RMB]: ");
+                    switch (state.fistState) {
+                        case MoveData.FistState.Charging:
+                            text.AppendLine($"charging {Mathf.RoundToInt(Mathf.Clamp01(state.rocketCharge) * 100f)}%");
+                            break;
+                        case MoveData.FistState.Flying:
+                            text.AppendLine("in flight [disarmed]");
+                            break;
+                        case MoveData.FistState.Landed: {
+                            float pickupRadius = SurfCharacter.CurrentFistPickupRadius(state, abilities.rocket);
+                            float returnIn = Mathf.Max(0f, abilities.rocket.autoReturnTime - state.rocketTimer);
+                            text.AppendLine($"landed ({pickupRadius:0.0}m / {returnIn:0.0}s) [disarmed]");
+                            break;
+                        }
+                        case MoveData.FistState.Returning:
+                            text.AppendLine("returning [disarmed]");
+                            break;
+                        default:
+                            text.AppendLine(state.rocketCooldownTimer > 0f ? $"{state.rocketCooldownTimer:0.0}s" : "ready");
+                            break;
+                    }
+                } else {
+                    text.Append("Rocket [E / RMB]: ");
+                    text.AppendLine(state.rocketActive ? "in flight" :
+                        state.rocketCooldownTimer > 0f ? $"{state.rocketCooldownTimer:0.0}s" : "ready");
+                }
             }
             if (abilities.slam.enabled) {
                 bool slam = state.moveType == MoveType.HeavyMelee && state.meleeKind == MoveData.MeleeKind.Slam;
@@ -153,20 +198,18 @@ namespace Fragsurf.Movement {
                 return;
             _block = new MaterialPropertyBlock();
             _rocket = CreateSphere("RocketVisual", out _rocketRenderer);
+            _pickupRing = CreateSphere("FistPickupRingVisual", out _pickupRingRenderer);
             _blast = CreateSphere("BlastVisual", out _blastRenderer);
         }
 
         // World-space spheres, not children: they stay where the simulation put them.
         private static Transform CreateSphere(string name, out Renderer renderer) {
-            GameObject sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            sphere.name = name;
-            Destroy(sphere.GetComponent<Collider>());
-            renderer = sphere.GetComponent<Renderer>();
+            var sphere = new GameObject(name);
+            sphere.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("New-Sphere.fbx");
+            renderer = sphere.AddComponent<MeshRenderer>();
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
-            Material material = SharedMaterial();
-            if (material != null)
-                renderer.sharedMaterial = material;
+            renderer.sharedMaterial = Resources.Load<Material>("FistLines");
             sphere.SetActive(false);
             return sphere.transform;
         }
@@ -176,24 +219,6 @@ namespace Fragsurf.Movement {
             _block.SetColor("_Color", color);
             _block.SetColor("_BaseColor", color);
             target.SetPropertyBlock(_block);
-        }
-
-        // An unlit alpha-blended material from whichever shader the project has.
-        private static Material SharedMaterial() {
-            if (_material != null)
-                return _material;
-            Shader shader = Shader.Find("Sprites/Default")
-                ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                ?? Shader.Find("Universal Render Pipeline/Unlit");
-            if (shader == null)
-                return null;
-            _material = new Material(shader);
-            if (_material.HasProperty("_Surface")) _material.SetFloat("_Surface", 1f);
-            if (_material.HasProperty("_SrcBlend")) _material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            if (_material.HasProperty("_DstBlend")) _material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            if (_material.HasProperty("_ZWrite")) _material.SetFloat("_ZWrite", 0f);
-            _material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-            return _material;
         }
     }
 }

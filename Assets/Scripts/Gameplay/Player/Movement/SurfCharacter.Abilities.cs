@@ -12,6 +12,7 @@ namespace Fragsurf.Movement {
         private readonly List<Hurtbox> _blastVictims = new List<Hurtbox>();
         private Hitbox _abilityHitbox;
         private AbilityVisuals _abilityVisuals;
+        private GauntletFistVisual _gauntletFistVisual;
 
         ///// Slam /////
 
@@ -67,33 +68,131 @@ namespace Fragsurf.Movement {
             return state.origin + Vector3.down * (SurfController.GetColliderHeight(state, _collider, state.crouching) * 0.5f);
         }
 
-        ///// Rocket /////
+        ///// Rocket / Detachable Fist /////
 
-        // One rocket per player, carried in that player's MoveData so prediction and replay move it
-        // with them. It collides with world geometry on every peer; players are only hit on the host.
+        public static bool IsFistDetached(MoveData state, MovementConfig config) {
+            return state != null && config != null && config.experimental.rocket.enabled &&
+                   config.experimental.rocket.detachFist &&
+                   state.fistState != MoveData.FistState.Attached &&
+                   state.fistState != MoveData.FistState.Charging;
+        }
+
+        internal static float CurrentFistPickupRadius(MoveData state, RocketConfig rocket) {
+            if (state == null || rocket == null)
+                return 0f;
+            float minRadius = Mathf.Max(0f, rocket.basePickupRadius);
+            float maxRadius = Mathf.Max(minRadius, rocket.maxPickupRadius);
+            float t = rocket.autoReturnTime > 0f ? Mathf.Clamp01(state.rocketTimer / rocket.autoReturnTime) : 1f;
+            return Mathf.Lerp(minRadius, maxRadius, t);
+        }
+
+        // One rocket (or detachable fist) per player, carried in that player's MoveData so
+        // prediction and replay move it with them. World geometry collisions run on every peer;
+        // players are only hit on the host.
         private void UpdateRocket(ref MoveData state, float deltaTime, bool allowGameplaySideEffects) {
             RocketConfig rocket = movementConfig.experimental.rocket;
             state.rocketCooldownTimer = Mathf.Max(0f, state.rocketCooldownTimer - deltaTime);
             if (!rocket.enabled) {
                 state.rocketActive = false;
+                state.fistState = MoveData.FistState.Attached;
+                state.rocketCharge = 0f;
                 return;
             }
 
             bool authoritative = allowGameplaySideEffects && ShouldApplyAuthoritativeMeleeSideEffects();
             bool pressed = _control.IsJustPressed(InputFrame.BTN_ROCKET);
+            bool held = _control.HasButton(InputFrame.BTN_ROCKET);
+            bool canStart = state.rocketCooldownTimer <= 0f && state.moveType == MoveType.Walk && !state.mantling;
 
-            if (!state.rocketActive) {
-                if (pressed && state.rocketCooldownTimer <= 0f && state.moveType == MoveType.Walk && !state.mantling) {
-                    Vector3 aim = Quaternion.Euler(state.viewAngles.x, state.viewAngles.y, 0f) * Vector3.forward;
-                    state.rocketActive = true;
-                    state.rocketPosition = state.origin + Vector3.up * rocket.muzzleHeight;
-                    state.rocketVelocity = aim * rocket.speed + state.velocity * Mathf.Clamp01(rocket.inheritVelocity);
-                    state.rocketTimer = Mathf.Max(0f, rocket.lifetime);
-                    state.rocketCooldownTimer = Mathf.Max(0f, rocket.cooldown);
+            if (!rocket.detachFist && !rocket.chargeEnabled) {
+                state.fistState = MoveData.FistState.Attached;
+                state.rocketCharge = 0f;
+                if (!state.rocketActive) {
+                    if (pressed && canStart)
+                        LaunchRocketProjectile(ref state, rocket, detach: false, charge: 0f);
+                    return;
                 }
+                StepFlyingRocket(ref state, rocket, deltaTime, pressed, authoritative);
                 return;
             }
 
+            switch (state.fistState) {
+                case MoveData.FistState.Attached:
+                    state.rocketActive = false;
+                    if (pressed && canStart) {
+                        if (rocket.chargeEnabled) {
+                            state.fistState = MoveData.FistState.Charging;
+                            state.rocketTimer = 0f;
+                            state.rocketCharge = 0f;
+                            // A one-tick tap or buffered hitstun press fires immediately at 0% charge.
+                            if (!held)
+                                LaunchRocketProjectile(ref state, rocket, detach: rocket.detachFist, charge: 0f);
+                        } else {
+                            LaunchRocketProjectile(ref state, rocket, detach: rocket.detachFist, charge: 0f);
+                        }
+                    }
+                    break;
+
+                case MoveData.FistState.Charging:
+                    state.rocketActive = false;
+                    if (!rocket.chargeEnabled || state.moveType != MoveType.Walk || state.mantling) {
+                        CancelRocketCharge(ref state);
+                        break;
+                    }
+                    state.rocketTimer += deltaTime;
+                    state.rocketCharge = rocket.ResolveChargeFraction(state.rocketTimer);
+                    bool autoFire = rocket.autoFireAtMaxCharge && state.rocketTimer >= Mathf.Max(0f, rocket.maxChargeTime);
+                    if (!held || autoFire)
+                        LaunchRocketProjectile(ref state, rocket, detach: rocket.detachFist, charge: state.rocketCharge);
+                    break;
+
+                case MoveData.FistState.Flying:
+                    state.rocketActive = true;
+                    StepFlyingRocket(ref state, rocket, deltaTime, pressed, authoritative);
+                    break;
+
+                case MoveData.FistState.Landed:
+                    state.rocketActive = false;
+                    if (!rocket.detachFist) {
+                        AttachFist(ref state);
+                        break;
+                    }
+                    StepLandedFist(ref state, rocket, deltaTime);
+                    break;
+
+                case MoveData.FistState.Returning:
+                    state.rocketActive = false;
+                    if (!rocket.detachFist) {
+                        AttachFist(ref state);
+                        break;
+                    }
+                    StepReturningFist(ref state, rocket, deltaTime);
+                    break;
+            }
+        }
+
+        private static void CancelRocketCharge(ref MoveData state) {
+            state.fistState = MoveData.FistState.Attached;
+            state.rocketActive = false;
+            state.rocketTimer = 0f;
+            state.rocketCharge = 0f;
+        }
+
+        private static void LaunchRocketProjectile(ref MoveData state, RocketConfig rocket, bool detach, float charge) {
+            Vector3 aim = Quaternion.Euler(state.viewAngles.x, state.viewAngles.y, 0f) * Vector3.forward;
+            float clampedCharge = rocket.chargeEnabled ? Mathf.Clamp01(charge) : 0f;
+            float speed = rocket.speed * rocket.SpeedScaleForCharge(clampedCharge);
+            float lifetime = Mathf.Max(0f, rocket.lifetime * rocket.RangeScaleForCharge(clampedCharge));
+            state.rocketActive = true;
+            state.fistState = (detach || rocket.chargeEnabled) ? MoveData.FistState.Flying : MoveData.FistState.Attached;
+            state.rocketCharge = clampedCharge;
+            state.rocketPosition = state.origin + Vector3.up * rocket.muzzleHeight;
+            state.rocketVelocity = aim * speed + state.velocity * Mathf.Clamp01(rocket.inheritVelocity);
+            state.rocketTimer = lifetime;
+            state.rocketCooldownTimer = Mathf.Max(0f, rocket.cooldown);
+        }
+
+        private void StepFlyingRocket(ref MoveData state, RocketConfig rocket, float deltaTime, bool pressed, bool authoritative) {
             if (pressed && rocket.detonateOnRepress) {
                 ExplodeRocket(ref state, rocket, authoritative);
                 return;
@@ -123,6 +222,75 @@ namespace Fragsurf.Movement {
                 ExplodeRocket(ref state, rocket, authoritative);
         }
 
+        private static void StepLandedFist(ref MoveData state, RocketConfig rocket, float deltaTime) {
+            state.rocketTimer += deltaTime;
+
+            // Drop to the stage if the blast went off in midair.
+            if (rocket.fistDropGravity > 0f) {
+                float radius = Mathf.Max(0.01f, rocket.radius);
+                state.rocketVelocity.y -= rocket.fistDropGravity * deltaTime;
+                float drop = Mathf.Max(0f, -state.rocketVelocity.y * deltaTime);
+                if (drop > 0.000001f) {
+                    // Lift the cast slightly so a fist already resting on a floor still hits it cleanly.
+                    float skin = Mathf.Min(0.05f, radius * 0.25f);
+                    if (Physics.SphereCast(state.rocketPosition, radius, Vector3.up, out RaycastHit ceilingHit, skin,
+                                           SurfPhysics.groundLayerMask, QueryTriggerInteraction.Ignore)) {
+                        skin = Mathf.Max(0f, ceilingHit.distance * 0.5f);
+                    }
+                    Vector3 castOrigin = state.rocketPosition + Vector3.up * skin;
+                    if (Physics.SphereCast(castOrigin, radius, Vector3.down, out RaycastHit floorHit, drop + skin,
+                                           SurfPhysics.groundLayerMask, QueryTriggerInteraction.Ignore)) {
+                        state.rocketPosition = castOrigin + Vector3.down * floorHit.distance;
+                        state.rocketVelocity = Vector3.zero;
+                    } else {
+                        state.rocketPosition += Vector3.down * drop;
+                    }
+                }
+            }
+
+            float pickupRadius = CurrentFistPickupRadius(state, rocket);
+            if (state.rocketTimer >= Mathf.Max(0f, rocket.pickupDelay) &&
+                Vector3.Distance(state.origin, state.rocketPosition) <= pickupRadius) {
+                AttachFist(ref state);
+                return;
+            }
+
+            bool timedOut = rocket.autoReturnTime <= 0f || state.rocketTimer >= rocket.autoReturnTime;
+            bool droppedTooFar = rocket.maxDropDistance > 0f && (state.origin.y - state.rocketPosition.y) > rocket.maxDropDistance;
+            if (timedOut || droppedTooFar) {
+                state.fistState = MoveData.FistState.Returning;
+                state.rocketVelocity = Vector3.zero;
+                state.rocketTimer = 0f;
+            }
+        }
+
+        private static void StepReturningFist(ref MoveData state, RocketConfig rocket, float deltaTime) {
+            Vector3 target = state.origin + Vector3.up * rocket.muzzleHeight;
+            Vector3 toOwner = target - state.rocketPosition;
+            float distance = toOwner.magnitude;
+            float speed = Mathf.Max(0.01f, rocket.returnSpeed);
+            float step = speed * deltaTime;
+            float snap = Mathf.Max(step, Mathf.Max(0.01f, rocket.returnSnapDistance));
+            if (distance <= snap) {
+                AttachFist(ref state);
+                return;
+            }
+
+            Vector3 dir = toOwner / distance;
+            state.rocketVelocity = dir * speed;
+            state.rocketPosition += dir * step;
+        }
+
+        // Reattaches the fist without resetting rocketCooldownTimer: quick retrieval restores
+        // melee damage, not another shot.
+        private static void AttachFist(ref MoveData state) {
+            state.fistState = MoveData.FistState.Attached;
+            state.rocketActive = false;
+            state.rocketVelocity = Vector3.zero;
+            state.rocketTimer = 0f;
+            state.rocketCharge = 0f;
+        }
+
         // The nearest other player's hurtbox along the rocket's step. Host only.
         private bool TryRocketPlayerHit(Vector3 from, float radius, Vector3 direction, float distance, out float hitDistance) {
             hitDistance = distance;
@@ -144,19 +312,25 @@ namespace Fragsurf.Movement {
         }
 
         private void ExplodeRocket(ref MoveData state, RocketConfig rocket, bool authoritative) {
+            float charge = rocket.chargeEnabled ? Mathf.Clamp01(state.rocketCharge) : 0f;
+            float blastRadius = rocket.blastRadius * rocket.BlastRadiusScaleForCharge(charge);
+            float damageScale = rocket.DamageScaleForCharge(charge);
+
             state.rocketActive = false;
+            state.fistState = rocket.detachFist ? MoveData.FistState.Landed : MoveData.FistState.Attached;
             state.rocketVelocity = Vector3.zero;
             state.rocketTimer = 0f;
 
             // The push on the firer is part of the simulation, so a rocket jump is predicted.
             if (!state.mantling) {
                 SurfController.ApplyImpulse(state, SurfController.BlastPush(
-                    state.rocketPosition, state.origin, rocket.blastRadius, rocket.selfKnockback, rocket.knockbackFalloff, 0f));
+                    state.rocketPosition, state.origin, blastRadius, rocket.selfKnockback * damageScale, rocket.knockbackFalloff, 0f));
             }
 
             if (authoritative) {
-                ResolveBlast(state.rocketPosition, rocket.blastRadius, rocket.knockback, rocket.knockbackFalloff,
-                             rocket.knockbackLift, rocket.damage, "rocket", rocket.percent, rocket.launchBase, rocket.launchScaling);
+                ResolveBlast(state.rocketPosition, blastRadius, rocket.knockback * damageScale, rocket.knockbackFalloff,
+                             rocket.knockbackLift * damageScale, rocket.damage * damageScale, "rocket",
+                             rocket.percent * damageScale, rocket.launchBase * damageScale, rocket.launchScaling * damageScale);
             }
         }
 
@@ -251,6 +425,18 @@ namespace Fragsurf.Movement {
 
         private void UpdateAbilityVisuals() {
             ExperimentalAbilityConfig abilities = movementConfig != null ? movementConfig.experimental : null;
+            bool detachFist = abilities != null && abilities.rocket.enabled && abilities.rocket.detachFist && !Application.isBatchMode;
+            if (detachFist) {
+                // TryGetComponent, not GetComponent ?? AddComponent: in the editor GetComponent
+                // returns a fake-null object that ?? does not treat as null.
+                if (_gauntletFistVisual == null && !TryGetComponent(out _gauntletFistVisual))
+                    _gauntletFistVisual = gameObject.AddComponent<GauntletFistVisual>();
+                _gauntletFistVisual.enabled = true;
+                _gauntletFistVisual.Apply(_moveData, movementConfig, rocketFistPrefab);
+            } else if (_gauntletFistVisual != null) {
+                _gauntletFistVisual.enabled = false;
+            }
+
             bool show = abilities != null && abilities.showDebugVisuals && !Application.isBatchMode &&
                         (abilities.rocket.enabled || abilities.slam.enabled || abilities.jetpack.enabled || abilities.chargePunch.enabled);
             if (!show) {
@@ -261,8 +447,9 @@ namespace Fragsurf.Movement {
             if (_abilityVisuals == null)
                 _abilityVisuals = gameObject.AddComponent<AbilityVisuals>();
             _abilityVisuals.enabled = true;
+            bool suppressRocketSphere = _gauntletFistVisual != null && _gauntletFistVisual.IsRenderingWorldFist;
             _abilityVisuals.Apply(_moveData, movementConfig, FeetPosition(_moveData),
-                                  _inputCollector != null && _inputCollector.enabled);
+                                  _inputCollector != null && _inputCollector.enabled, suppressRocketSphere);
         }
     }
 }

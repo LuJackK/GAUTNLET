@@ -15,6 +15,16 @@ namespace Fragsurf.Movement {
         public bool showDebugVisuals = true;
     }
 
+    // Which stat holding the Rocket Fist shot scales (GAME_DIRECTION.md: fixed or loadout choice).
+    public enum RocketChargeStat {
+        None,
+        Velocity,
+        BlastRadius,
+        Damage,
+        Range,
+        All
+    }
+
     // A slow projectile (E or right mouse) that explodes on world geometry, on a player, or when
     // its lifetime ends. The blast pushes and damages other players and pushes whoever fired it.
     [System.Serializable]
@@ -57,6 +67,80 @@ namespace Fragsurf.Movement {
         public float launchBase = 8f;
         [Tooltip("Launch speed at the centre added per point of the target's percentage, m/s.")]
         public float launchScaling = 0.15f;
+
+        [Header("Detachable fist")]
+        [Tooltip("On: launching detaches the gauntlet fist. After exploding it lands, disarms melee until retrieved, and returns on its own after autoReturnTime.")]
+        public bool detachFist = false;
+        [Tooltip("Downward acceleration applied to the fist after a midair blast so it drops onto the stage, m/s^2.")]
+        public float fistDropGravity = 25f;
+        [Tooltip("If the landed fist falls further than this below its owner (e.g. off the stage), it flies back at once. Zero disables.")]
+        public float maxDropDistance = 30f;
+        [Tooltip("Seconds after landing before the owner can pick the fist back up, so rocket jumps still leave it behind.")]
+        public float pickupDelay = 0.25f;
+        [Tooltip("Pickup radius right after landing, metres.")]
+        public float basePickupRadius = 1.5f;
+        [Tooltip("Pickup radius reached by autoReturnTime, metres.")]
+        public float maxPickupRadius = 6f;
+        [Tooltip("Seconds the fist stays landed before flying back to its owner by itself.")]
+        public float autoReturnTime = 6f;
+        [Tooltip("Speed at which the fist flies back to its owner, m/s.")]
+        public float returnSpeed = 28f;
+        [Tooltip("Distance to the owner at which a returning fist snaps back onto the gauntlet, metres.")]
+        public float returnSnapDistance = 0.8f;
+        [Tooltip("Damage and knockback multiplier for punches while the fist is detached. Zero makes disarmed punches mobility-only.")]
+        [Range(0f, 1f)] public float disarmedMeleeDamageScale = 0f;
+
+        [Header("Charge")]
+        [Tooltip("On: holding E / RMB charges the fist before releasing to fire. Off: fires immediately on press.")]
+        public bool chargeEnabled = false;
+        [Tooltip("Which stat(s) charging scales. Keeps the option open for per-player loadout choices.")]
+        public RocketChargeStat chargeStat = RocketChargeStat.All;
+        [Tooltip("Hold time before charge starts scaling above 0%, seconds. Quick taps still fire at 0% charge.")]
+        public float minChargeTime = 0.08f;
+        [Tooltip("Hold time to reach 100% charge, seconds.")]
+        public float maxChargeTime = 1.0f;
+        [Tooltip("On: fires automatically as soon as maxChargeTime is reached. Off: stays at 100% until released.")]
+        public bool autoFireAtMaxCharge = false;
+        [Tooltip("Flight speed multiplier at 100% charge (Velocity or All).")]
+        public float chargeSpeedMultiplier = 1.85f;
+        [Tooltip("Blast radius multiplier at 100% charge (BlastRadius or All).")]
+        public float chargeBlastRadiusMultiplier = 1.5f;
+        [Tooltip("Damage, percent and knockback/launch multiplier at 100% charge (Damage or All).")]
+        public float chargeDamageMultiplier = 1.5f;
+        [Tooltip("Flight lifetime (range) multiplier at 100% charge (Range or All).")]
+        public float chargeRangeMultiplier = 1.6f;
+
+        public float ResolveChargeFraction(float holdSeconds) {
+            float minT = Mathf.Max(0f, minChargeTime);
+            float maxT = Mathf.Max(minT, maxChargeTime);
+            if (maxT <= minT + 0.0001f)
+                return holdSeconds >= maxT ? 1f : 0f;
+            return Mathf.Clamp01((holdSeconds - minT) / (maxT - minT));
+        }
+
+        public float SpeedScaleForCharge(float charge) {
+            if (!chargeEnabled || (chargeStat != RocketChargeStat.Velocity && chargeStat != RocketChargeStat.All))
+                return 1f;
+            return Mathf.Lerp(1f, Mathf.Max(0.1f, chargeSpeedMultiplier), Mathf.Clamp01(charge));
+        }
+
+        public float BlastRadiusScaleForCharge(float charge) {
+            if (!chargeEnabled || (chargeStat != RocketChargeStat.BlastRadius && chargeStat != RocketChargeStat.All))
+                return 1f;
+            return Mathf.Lerp(1f, Mathf.Max(0.1f, chargeBlastRadiusMultiplier), Mathf.Clamp01(charge));
+        }
+
+        public float DamageScaleForCharge(float charge) {
+            if (!chargeEnabled || (chargeStat != RocketChargeStat.Damage && chargeStat != RocketChargeStat.All))
+                return 1f;
+            return Mathf.Lerp(1f, Mathf.Max(0.1f, chargeDamageMultiplier), Mathf.Clamp01(charge));
+        }
+
+        public float RangeScaleForCharge(float charge) {
+            if (!chargeEnabled || (chargeStat != RocketChargeStat.Range && chargeStat != RocketChargeStat.All))
+                return 1f;
+            return Mathf.Lerp(1f, Mathf.Max(0.1f, chargeRangeMultiplier), Mathf.Clamp01(charge));
+        }
     }
 
     // A second melee (R): charge with the same hover as the punch, then dive forward and down. The

@@ -55,6 +55,8 @@ namespace Fragsurf.Movement {
 
         [Header("Renderer")]
         public CharacterRenderer characterRenderer;
+        [Tooltip("World-space fist prefab spawned when RocketConfig.detachFist is enabled (Assets/Art/ModularGauntlet/Fist.prefab).")]
+        public GameObject rocketFistPrefab;
         
         [Header ("Movement Config")]
         [SerializeField]

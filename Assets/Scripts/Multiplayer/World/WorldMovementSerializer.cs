@@ -7,7 +7,7 @@ namespace GAUNTLET.Rollback {
     // Explicit wire contract. The manifest test rejects newly added MoveData
     // fields until they are included here or deliberately classified as bindings.
     public static class WorldMovementSerializer {
-        public const ushort Version = 9;
+        public const ushort Version = 11;
         public static readonly string[] Fields = {
             "frame",
             "lastInput",
@@ -96,10 +96,12 @@ namespace GAUNTLET.Rollback {
             "jetpackTimer",
             "jetpackUsed",
             "rocketActive",
+            "fistState",
             "rocketPosition",
             "rocketVelocity",
             "rocketTimer",
             "rocketCooldownTimer",
+            "rocketCharge",
             "meleeCooldownBuffTimer",
             "shieldPierceTimer",
             "parryBuffTimer",
@@ -218,10 +220,12 @@ namespace GAUNTLET.Rollback {
             writer.Write(value.jetpackTimer);
             writer.Write(value.jetpackUsed);
             writer.Write(value.rocketActive);
+            writer.Write((int)value.fistState);
             writer.Write(value.rocketPosition);
             writer.Write(value.rocketVelocity);
             writer.Write(value.rocketTimer);
             writer.Write(value.rocketCooldownTimer);
+            writer.Write(value.rocketCharge);
             writer.Write(value.meleeCooldownBuffTimer);
             writer.Write(value.shieldPierceTimer);
             writer.Write(value.parryBuffTimer);
@@ -341,10 +345,12 @@ namespace GAUNTLET.Rollback {
                 jetpackTimer = reader.Read<float>(),
                 jetpackUsed = reader.Read<bool>(),
                 rocketActive = reader.Read<bool>(),
+                fistState = (MoveData.FistState)reader.Read<int>(),
                 rocketPosition = reader.Read<Vector3>(),
                 rocketVelocity = reader.Read<Vector3>(),
                 rocketTimer = reader.Read<float>(),
                 rocketCooldownTimer = reader.Read<float>(),
+                rocketCharge = reader.Read<float>(),
                 meleeCooldownBuffTimer = reader.Read<float>(),
                 shieldPierceTimer = reader.Read<float>(),
                 parryBuffTimer = reader.Read<float>(),

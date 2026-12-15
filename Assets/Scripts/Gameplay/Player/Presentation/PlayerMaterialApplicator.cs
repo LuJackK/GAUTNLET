@@ -13,7 +13,17 @@ namespace Fragsurf.Movement {
             public int materialSlot;
             public bool replaceAllSlots;
 
-            public bool HasRenderers => renderers != null && renderers.Length > 0;
+            public bool HasRenderers {
+                get {
+                    if (renderers == null)
+                        return false;
+                    for (int i = 0; i < renderers.Length; i++) {
+                        if (renderers[i] != null)
+                            return true;
+                    }
+                    return false;
+                }
+            }
         }
 
         [Header("Renderer Groups")]
@@ -32,6 +42,12 @@ namespace Fragsurf.Movement {
 
         private int _palette;
         private int _colorIndex = -1;
+        private Material _currentGauntletMaterial;
+
+        /// <summary>The last gauntlet material applied for this player's colour, or null if none yet.</summary>
+        public Material CurrentGauntletMaterial => _currentGauntletMaterial;
+        /// <summary>Raised whenever this player's gauntlet material changes.</summary>
+        public event System.Action<Material> GauntletMaterialChanged;
 
         private void Awake() {
             EnsureRendererGroups();
@@ -60,7 +76,7 @@ namespace Fragsurf.Movement {
                 body.renderers = FindRenderersByName(renderers, "Panda", "Body");
 
             if (!gauntlet.HasRenderers)
-                gauntlet.renderers = FindRenderersByName(renderers, "N000_10", "BLUEglove", "Gauntlet");
+                gauntlet.renderers = FindRenderersByName(renderers, "N000_10", "BLUEglove", "Gauntlet", "Holder", "Fist", "RocketPod");
 
             if (!rocketBody.HasRenderers)
                 rocketBody.renderers = FindRenderersByExactName(renderers, "Rocket");
@@ -80,6 +96,8 @@ namespace Fragsurf.Movement {
             ApplyMaterial(helmet, materialSet.helmet);
             ApplyMaterial(body, materialSet.body);
             ApplyMaterial(gauntlet, materialSet.gauntlet);
+            _currentGauntletMaterial = materialSet.gauntlet;
+            GauntletMaterialChanged?.Invoke(_currentGauntletMaterial);
             ApplyMaterial(rocketBody, materialSet.rocketBody);
             ApplyMaterialToSlot(rocketSlots, 0, materialSet.rocketSlot0);
             ApplyMaterialToSlot(rocketSlots, 1, materialSet.rocketSlot1);
