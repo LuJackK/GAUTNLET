@@ -8,7 +8,7 @@ using Q = UnityEngine.Quaternion;
 
 // Batch-mode entry points for the isolated art project. Run and RunOpen create new assets.
 // ReviewClosed and ReviewOpen render the saved prefabs without rebuilding them.
-public sealed class GrapplerBuilder
+public sealed partial class GrapplerBuilder
 {
     GameObject g;
     Transform T(string name) => g.GetComponentsInChildren<Transform>().First(t => t.name == name);
@@ -205,6 +205,16 @@ public sealed class GrapplerBuilder
         }
     }
 
+    void OriginalHead()
+    {
+        Lens();
+        foreach (int s in new[] { -1, 1 })
+        {
+            Disk(new V(s * .54f, 2.616f, .026f), V.right, .142f, .107f, iron);
+            Disk(new V(s * .596f, 2.616f, .026f), V.right, .095f, .032f, silver);
+        }
+    }
+
     void Model()
     {
         Bind("Hips");
@@ -225,18 +235,10 @@ public sealed class GrapplerBuilder
         Magnet(new V(0, 2.016f, -.114f), V.up, .81f);
         Bind("Head");
         Disk(new V(0, 2.219f, .015f), V.down, .27f, .087f, steel);
-        Lens();
-        foreach (int s in new[]
-        {
-            -1,
-            1
-        }
-
-        )
-        {
-            Disk(new V(s * .54f, 2.616f, .026f), V.right, .142f, .107f, iron);
-            Disk(new V(s * .596f, 2.616f, .026f), V.right, .095f, .032f, silver);
-        }
+        if (headStudy)
+            HeadStudyMesh();
+        else
+            OriginalHead();
 
         Bind("UpperArm.R");
         var arm = T("UpperArm.R");
@@ -272,7 +274,8 @@ public sealed class GrapplerBuilder
     readonly string revision;
     string dir => "Assets/Art/" + revision + "/";
 
-    bool open => revision == "Grappler02";
+    bool open => revision != "Grappler01";
+    bool headStudy => revision == Tv || revision == Orbit || revision == Iris;
 
     GrapplerBuilder(string version)
     {
@@ -320,6 +323,15 @@ public sealed class GrapplerBuilder
             tex.SetPixel(k++, 0, col);
         }
 
+        if (revision == Orbit)
+        {
+            k = bronze;
+            foreach (string h in "823407 E6770A FFBD32 FFF4BD".Split(' '))
+            {
+                ColorUtility.TryParseHtmlString("#" + h, out var col);
+                tex.SetPixel(k++, 0, col);
+            }
+        }
         tex.Apply();
         File.WriteAllBytes(dir + "Signal.png", tex.EncodeToPNG());
         AssetDatabase.Refresh();
@@ -408,29 +420,21 @@ public sealed class GrapplerBuilder
             report.Add(name + " | " + (steps + 1) + " samples | missing paths: " + (missing.Length == 0 ? "none" : string.Join(", ", missing)));
             clip.SampleAnimation(root, clip.length * .45f);
             sm.BakeMesh(frozen);
-            foreach (int angle in name == "Idle" ? new[]
-            {
-                0,
-                -36,
-                -90,
-                -145,
-                180,
-                35,
-                -60
-            }
-
-            : new[]
-            {
-                -26
-            }
-
-            )
+            var angles = headStudy ? new[] { 0, -36, -90, -145, 180, 360, 330, 225 }
+                                   : new[] { 0, -36, -90, -145, 180, 35, -60 };
+            foreach (int angle in name == "Idle" ? angles : new[] { -26 })
             {
                 var bounds = frozen.bounds;
                 foreach (var mr in root.GetComponentsInChildren<MeshRenderer>())
                     bounds.Encapsulate(mr.bounds);
                 var target = bounds.center;
                 cam.orthographicSize = Mathf.Max(1.86f, bounds.extents.y + .24f, bounds.extents.x * .96f);
+                if (angle > 180)
+                {
+                    var head = sm.bones.First(t => t.name == "Head");
+                    target = head.position + new V(0, .30f, -.09f);
+                    cam.orthographicSize = .77f;
+                }
                 if (angle == -60)
                 {
                     var claw = sm.bones.First(t => t.name == "LowerArm.L");
