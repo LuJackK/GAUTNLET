@@ -36,10 +36,77 @@ public sealed partial class GrapplerBuilder
         {
             case Tv: Television(); break;
             case Orbit: SpaceHelmet(); break;
+            case Apollo: AstronautHelmet(); break;
             case Iris: CameraHead(); break;
         }
         for (int i = start; i < v.Count; i++)
             v[i] = HeadCenter + FaceTilt * v[i];
+    }
+
+    const string Apollo = "GrapplerApollo";
+    public static void BuildApollo() => new GrapplerBuilder(Apollo).Build();
+    public static void ReviewApollo() => new GrapplerBuilder(Apollo).Review();
+
+    void AstronautHelmet()
+    {
+        // Round pressure shell, raised white rim and recessed rubber seal.
+        var center = new V(0, .058f, 0);
+        Shell(center, Forward, 20, .92f,
+            (-.506f, .126f, .126f, white, 0),
+            (-.455f, .264f, .26f, white, 0),
+            (-.34f, .414f, .392f, white, 0),
+            (-.18f, .515f, .481f, white, 0),
+            (.006f, .557f, .517f, white, 0),
+            (.166f, .536f, .492f, white, 0),
+            (.273f, .503f, .452f, white, 0),
+            (.325f, .491f, .428f, white, 0),
+            (.353f, .468f, .403f, silver, 0),
+            (.356f, .454f, .387f, ink, 0),
+            (.378f, .436f, .366f, dark, 0));
+
+        foreach (int side in new[] { -1, 1 })
+        {
+            V hinge = new V(side * .538f, .035f, .016f);
+            V axis = V.right * side;
+            Disk(hinge, axis, .185f, .087f, blue);
+            Disk(hinge + axis * .053f, axis, .152f, .063f, white);
+            Disk(hinge + axis * .089f, axis, .065f, .018f, steel);
+        }
+        Disk(new V(0, -.355f, 0), V.up, .354f, .111f, white, 16);
+        Disk(new V(0, -.408f, 0), V.up, .348f, .05f, blue, 16);
+        Disk(new V(0, -.441f, 0), V.up, .317f, .038f, silver, 16);
+
+        // Project a reflected horizon and two highlights onto the curved gold shield.
+        V Shield(float x, float y, float lift = 0)
+        {
+            float depth = .30f + .31f * Mathf.Sqrt(Mathf.Max(0, 1 - .94f * (x * x + y * y)));
+            return center + new V(.44f * x, .37f * y, depth + lift);
+        }
+
+        const int columns = 16;
+        float[] rows = { -1, -.94f, -.82f, -.63f, -.42f, -.19f, -.08f, .1f, .34f, .57f, .76f, .9f, .97f, 1 };
+        V Point(int i, float y) => Shield(Mathf.Sin(Mathf.PI * (i / (float)columns - .5f)) *
+            Mathf.Sqrt(1 - y * y), y);
+        for (int j = 1; j < rows.Length; j++)
+        {
+            float a = rows[j - 1], b = rows[j];
+            int tint = b <= -.08f ? bronze : b <= .1f ? amber : gold;
+            for (int i = 0; i < columns; i++)
+            {
+                V p = Point(i, a), q = Point(i + 1, a);
+                V r = Point(i + 1, b), t = Point(i, b);
+                if (a == -1) Face(tint, p, r, t);
+                else if (b == 1) Face(tint, p, q, r);
+                else Face(tint, p, q, r, t);
+            }
+        }
+        V Shine(float x, float width) => Shield(x, .745f - .83f * x * x + width, .009f);
+        for (int i = 0; i < 6; i++)
+        {
+            float x = .14f + i * .081f;
+            Face(glint, Shine(x, 0), Shine(x + .081f, 0), Shine(x + .081f, .079f), Shine(x, .079f));
+        }
+        Face(glint, Shine(-.13f, 0), Shine(.035f, 0), Shine(.035f, .079f), Shine(-.13f, .079f));
     }
 
     void Television()

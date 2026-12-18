@@ -275,7 +275,7 @@ public sealed partial class GrapplerBuilder
     string dir => "Assets/Art/" + revision + "/";
 
     bool open => revision != "Grappler01";
-    bool headStudy => revision == Tv || revision == Orbit || revision == Iris;
+    bool headStudy => revision == Tv || revision == Orbit || revision == Iris || revision == Apollo;
 
     GrapplerBuilder(string version)
     {
@@ -323,10 +323,11 @@ public sealed partial class GrapplerBuilder
             tex.SetPixel(k++, 0, col);
         }
 
-        if (revision == Orbit)
+        if (revision == Orbit || revision == Apollo)
         {
             k = bronze;
-            foreach (string h in "823407 E6770A FFBD32 FFF4BD".Split(' '))
+            string visor = revision == Apollo ? "783808 D98816 FFB631 FFF9D8" : "823407 E6770A FFBD32 FFF4BD";
+            foreach (string h in visor.Split(' '))
             {
                 ColorUtility.TryParseHtmlString("#" + h, out var col);
                 tex.SetPixel(k++, 0, col);
