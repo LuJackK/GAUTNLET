@@ -85,6 +85,8 @@ namespace GAUNTLET.Networking
         public event Action<RoundEvent> RoundEventServer;
         /// <summary>For tests: the server's ledger.</summary>
         internal RoundLedger Ledger => _ledger;
+        /// <summary>For tests: shorten countdown, pause and results phase lengths (in ticks).</summary>
+        internal uint? PhaseTicksOverride { get; set; }
 
         /// <summary>The round being played, from 1; 0 outside a match or when there is no controller.</summary>
         public static int CurrentRound =>
@@ -206,7 +208,7 @@ namespace GAUNTLET.Networking
                 if (_ledger.Phase != RoundPhase.None && _ledger.Phase != RoundPhase.MatchOver)
                     Debug.LogWarning($"[Round] The map changed during {_ledger.Phase} without the round flow asking; starting a new match.");
                 _members.Clear();
-                RoundSettings settings = RoundSettings.FromLobby(_lobby.Settings, TickRate);
+                RoundSettings settings = BuildRoundSettings();
                 _ledger.StartMatch(settings, _lobby.Settings.teamCount, tick);
                 if (logChanges)
                     Debug.Log($"[Round] Match starts on {_lobby.PlayScene.name}: {(settings.winRule == RoundWinRule.BestOf ? "best of" : "first to")} {settings.rounds}, " +
@@ -375,9 +377,22 @@ namespace GAUNTLET.Networking
                 return;
             Debug.LogWarning($"[Round] Could not change the map to '{map}'; the new match is played on this map.");
             _members.Clear();
-            _ledger.StartMatch(RoundSettings.FromLobby(_lobby.Settings, TickRate), _lobby.Settings.teamCount, tick);
+            _ledger.StartMatch(BuildRoundSettings(), _lobby.Settings.teamCount, tick);
             SyncMembers();
             match.ServerResetStocks();
+        }
+
+        private RoundSettings BuildRoundSettings()
+        {
+            RoundSettings settings = RoundSettings.FromLobby(_lobby.Settings, TickRate);
+            if (PhaseTicksOverride.HasValue)
+            {
+                uint ticks = PhaseTicksOverride.Value;
+                settings.countdownTicks = ticks;
+                settings.roundOverTicks = ticks;
+                settings.resultsTicks = ticks;
+            }
+            return settings;
         }
 
         private string ServerNextMap()

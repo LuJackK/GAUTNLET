@@ -175,9 +175,16 @@ namespace Fragsurf.Combat {
                     Vector3 closestPoint = ClosestPoint(hit, center);
                     float lateral = Mathf.Clamp(Vector3.Dot(closestPoint - center, rotatedRight), -halfOriginWidth, halfOriginWidth);
                     Vector3 apex = center + rotatedRight * lateral;
-                    Vector3 dirToTarget = (closestPoint - apex).normalized;
-                    float dot = Vector3.Dot(rotatedForward, dirToTarget);
-                    
+                    Vector3 toTarget = closestPoint - apex;
+                    // The cone starts inside the target (a punch thrown while overlapping a
+                    // non-solid crate or another player): ClosestPoint returns the query point
+                    // itself, so there is no direction to measure. It is a hit.
+                    if (toTarget.sqrMagnitude < 1e-6f) {
+                        filteredHits.Add(hit);
+                        continue;
+                    }
+                    float dot = Vector3.Dot(rotatedForward, toTarget.normalized);
+
                     if (dot >= definition.coneAngle) {
                         filteredHits.Add(hit);
                     }
