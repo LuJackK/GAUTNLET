@@ -413,7 +413,6 @@ MonoBehaviour:
   randomizePoolSelection: 1
   pickupPool:
   - {fileID: 11400000, guid: fc5126a12a9edd740b54dfce0fc9f84a, type: 2}
-  - {fileID: 11400000, guid: d304a982d8ebd794f8fbc55947c2ee1a, type: 2}
   - {fileID: 11400000, guid: db3116b2f9faa4c4981cf1dc489e2d90, type: 2}
   drawGizmo: 1
   gizmoColor: {r: 1, g: 0.2, b: 0.2, a: 1}

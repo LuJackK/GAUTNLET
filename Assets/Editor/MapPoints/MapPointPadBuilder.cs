@@ -48,9 +48,9 @@ public static class MapPointPadBuilder {
         new Pad { Name = "ItemPad_White", FloorTexture = "MapPointPad_Floor_White", Gizmo = new Color(1f, 0.95f, 0.8f), IntervalSeconds = 20f,
             Pool = new[] { "HealthDef", "regen", "maxStamm", "JetpackPickup" } },
         new Pad { Name = "ItemPad_Red", FloorTexture = "MapPointPad_Floor_Red", Gizmo = new Color(1f, 0.2f, 0.2f), IntervalSeconds = 25f,
-            Pool = new[] { "MeleeCooldownPickup", "ShieldPiercePickup", "ParryBreakPickup" } },
+            Pool = new[] { "MeleeCooldownPickup", "ParryBreakPickup" } },
         new Pad { Name = "ItemPad_Blue", FloorTexture = "MapPointPad_Floor_Blue", Gizmo = new Color(0.3f, 0.4f, 1f), IntervalSeconds = 25f,
-            Pool = new[] { "ShieldPickup", "ParryBoostPickup" } },
+            Pool = new[] { "ParryBoostPickup" } },
     };
 
     [MenuItem("GAUNTLET/Map Points/Build Map Point Prefabs")]

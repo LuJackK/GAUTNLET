@@ -177,7 +177,6 @@ MonoBehaviour:
   initialSpawnDelaySeconds: 0
   randomizePoolSelection: 1
   pickupPool:
-  - {fileID: 11400000, guid: 77ea965a75fa8dd4089d3e63a8b79a11, type: 2}
   - {fileID: 11400000, guid: 4c14fdc00fcecb6428d5c8ca589ed4b2, type: 2}
   drawGizmo: 1
   gizmoColor: {r: 0.3, g: 0.4, b: 1, a: 1}
