@@ -272,7 +272,7 @@ public sealed partial class GrapplerBuilder
     }
 
     readonly string revision;
-    string dir => "Assets/Art/" + revision + "/";
+    string dir => "Assets/Art/Testing/" + revision + "/";
 
     bool open => revision != "Grappler01";
     bool headStudy => revision == Tv || revision == Orbit || revision == Iris || revision == Apollo;
@@ -294,7 +294,7 @@ public sealed partial class GrapplerBuilder
             throw new System.InvalidOperationException("Choose a new revision folder to preserve existing designs.");
         Directory.CreateDirectory(dir);
         AssetDatabase.Refresh();
-        g = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/RelayMini/RelayMini Player.prefab"));
+        g = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Testing/RelayMini/RelayMini Player.prefab"));
         g.name = revision;
         Object.DestroyImmediate(T("Counter Glove").gameObject);
         Model();
